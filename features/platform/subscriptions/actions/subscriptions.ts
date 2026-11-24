@@ -2,79 +2,65 @@
 
 import { revalidatePath } from "next/cache";
 
-import { keystoneClient } from "@/features/dashboard/lib/keystoneClient";
 import { staffCafeRequest as cafeRequest } from "@/features/storefront/lib/data/cafeRequest";
-import { loadStoreRecord } from "@/features/platform/catering/lib/store-context";
-import { parseDollars, recordNumber, storeDateToInstant } from "@/features/platform/catering/lib/store-time";
-import { BILLING_INTERVALS, SUBSCRIPTION_NEXT, type LoyaltyAccountOption, type SubscriptionActionResult, type SubscriptionInput } from "../lib/subscriptions";
+import type { PlanInput, SubscriptionActionResult } from "../lib/subscriptions";
 
-const ACCOUNT_SEARCH = `
-  query PlatformSubscriptionAccounts($where: LoyaltyAccountWhereInput!) {
-    loyaltyAccounts(where: $where, orderBy: [{ updatedAt: desc }], take: 20) { id displayName customerEmail }
-  }
-`;
-const CREATE_SUBSCRIPTION = `
-  mutation PlatformCreateSubscription($data: SubscriptionCreateInput!) {
-    createSubscription(data: $data) { id subscriptionNumber }
-  }
-`;
-const SUBSCRIPTION_STATE = `
-  query PlatformSubscriptionState($id: ID!) { subscription(where: { id: $id }) { id status } }
-`;
-const UPDATE_STATUS = `
-  mutation PlatformSubscriptionStatus($subscriptionId: ID!, $status: String!) {
-    updateSubscriptionStatus(subscriptionId: $subscriptionId, status: $status) { id status cancelledAt }
-  }
-`;
+const BASE = "/dashboard/platform/subscriptions";
+const key = (value: string) => (/^[A-Za-z0-9._:-]{16,128}$/.test(value) ? value : "");
 
-export async function searchLoyaltyAccountsAction(search: string): Promise<{ success: true; accounts: LoyaltyAccountOption[] } | { success: false; error: string }> {
-  const term = search.trim().slice(0, 100);
-  const contains = { contains: term, mode: "insensitive" };
-  const where = term ? { OR: [{ customerEmail: contains }, { customerName: contains }] } : {};
-  const response = await keystoneClient<{ loyaltyAccounts: LoyaltyAccountOption[] }>(ACCOUNT_SEARCH, { where }, { cache: "no-store" });
-  if (!response.success) return { success: false, error: response.error };
-  return { success: true, accounts: response.data.loyaltyAccounts };
+function refresh(id?: string) {
+  revalidatePath(BASE);
+  if (id) revalidatePath(`${BASE}/${id}`);
+  // The storefront's Membership link and page follow the program state.
+  revalidatePath("/", "layout");
 }
 
-export async function createSubscriptionAction(input: SubscriptionInput): Promise<SubscriptionActionResult> {
-  if (!input.loyaltyAccountId) return { success: false, error: "Choose a loyalty account.", field: "loyaltyAccountId" };
-  const planName = input.planName.trim();
-  if (!planName) return { success: false, error: "Plan name is required.", field: "planName" };
-  if (planName.length > 120) return { success: false, error: "Plan name is too long.", field: "planName" };
-  if (!(BILLING_INTERVALS as readonly string[]).includes(input.billingInterval)) return { success: false, error: "Choose an interval.", field: "billingInterval" };
-  const price = parseDollars(input.price);
-  if (!price.ok) return { success: false, error: price.error, field: "price" };
-  const store = await loadStoreRecord();
-  const startsAt = storeDateToInstant(input.startsOn, store.timezone);
-  if (!startsAt.ok) return { success: false, error: "Enter a valid start date.", field: "startsOn" };
-  const renewsAt = storeDateToInstant(input.renewsOn, store.timezone);
-  if (!renewsAt.ok) return { success: false, error: "Enter a valid renewal date.", field: "renewsOn" };
-  if (renewsAt.iso <= startsAt.iso) return { success: false, error: "Renewal must be after the start date.", field: "renewsOn" };
-
-  const response = await cafeRequest<{ createSubscription: { id: string } }>(CREATE_SUBSCRIPTION, {
-    data: {
-      subscriptionNumber: recordNumber("SUB", store.timezone),
-      loyaltyAccount: { connect: { id: input.loyaltyAccountId } },
-      planName,
-      billingInterval: input.billingInterval,
-      priceCents: price.cents,
-      startsAt: startsAt.iso,
-      renewsAt: renewsAt.iso,
-    },
-  });
+/** Turns memberships on or off for customers. The server refuses "on" until card billing works and a plan is on sale. */
+export async function setSubscriptionsEnabledAction(enabled: boolean): Promise<SubscriptionActionResult> {
+  const response = await cafeRequest<{ setCafeSubscriptionsEnabled: { enabled: boolean } }>(`
+    mutation PlatformSetSubscriptions($enabled: Boolean!) { setCafeSubscriptionsEnabled(enabled: $enabled) { enabled } }
+  `, { enabled });
   if (!response.success) return { success: false, error: response.error };
-  revalidatePath("/dashboard/platform/subscriptions");
-  return { success: true, id: response.data.createSubscription.id };
+  refresh();
+  return { success: true };
 }
 
-export async function transitionSubscriptionAction(id: string, status: string): Promise<SubscriptionActionResult> {
-  const state = await keystoneClient<{ subscription: { id: string; status: string } | null }>(SUBSCRIPTION_STATE, { id }, { cache: "no-store" });
-  const current = state.success ? state.data.subscription : null;
-  if (!current) return { success: false, error: "Subscription not found." };
-  if (!(SUBSCRIPTION_NEXT[current.status] || []).includes(status)) return { success: false, error: "That change isn't allowed from the current status." };
-  const response = await cafeRequest(UPDATE_STATUS, { subscriptionId: id, status });
+export async function saveSubscriptionPlanAction(input: PlanInput): Promise<SubscriptionActionResult> {
+  const response = await cafeRequest<{ saveCafeSubscriptionPlan: { id: string } }>(`
+    mutation PlatformSavePlan(
+      $planId: ID, $name: String!, $description: String, $status: String!, $priceCents: Int!, $billingInterval: String!, $percentOff: Int!,
+      $itemScope: String!, $eligibleItemIds: [ID!], $extrasPolicy: String!, $dailyLimit: Int, $cycleLimit: Int, $minMinutesBetween: Int
+    ) {
+      saveCafeSubscriptionPlan(
+        planId: $planId, name: $name, description: $description, status: $status, priceCents: $priceCents, billingInterval: $billingInterval, percentOff: $percentOff,
+        itemScope: $itemScope, eligibleItemIds: $eligibleItemIds, extrasPolicy: $extrasPolicy, dailyLimit: $dailyLimit, cycleLimit: $cycleLimit, minMinutesBetween: $minMinutesBetween
+      ) { id }
+    }
+  `, { ...input, planId: input.planId || null });
   if (!response.success) return { success: false, error: response.error };
-  revalidatePath("/dashboard/platform/subscriptions");
-  revalidatePath(`/dashboard/platform/subscriptions/${id}`);
+  refresh();
+  return { success: true, id: response.data.saveCafeSubscriptionPlan.id };
+}
+
+/** sync, cancel_renewal, resume_renewal, end_now or end_now_refund. The command changes Stripe first, then stores what Stripe says. */
+export async function manageSubscriptionAction(subscriptionId: string, action: string, idempotencyKey: string): Promise<SubscriptionActionResult> {
+  if (!key(idempotencyKey)) return { success: false, error: "That action couldn't be sent. Reload and try again." };
+  const response = await cafeRequest<{ manageCafeSubscription: { id: string } | null }>(`
+    mutation PlatformManageSubscription($subscriptionId: ID!, $action: String!, $idempotencyKey: String!) {
+      manageCafeSubscription(subscriptionId: $subscriptionId, action: $action, idempotencyKey: $idempotencyKey) { id status }
+    }
+  `, { subscriptionId, action, idempotencyKey });
+  // Even a refusal may have changed something (ended, refund failed), so the page is always re-read.
+  refresh(subscriptionId);
+  return response.success ? { success: true } : { success: false, error: response.error };
+}
+
+/** Earlier hand-kept records (no billing) can only be cancelled. */
+export async function cancelSubscriptionRecordAction(subscriptionId: string): Promise<SubscriptionActionResult> {
+  const response = await cafeRequest(`
+    mutation PlatformCancelSubscriptionRecord($subscriptionId: ID!) { updateSubscriptionStatus(subscriptionId: $subscriptionId, status: "cancelled") { id status } }
+  `, { subscriptionId });
+  if (!response.success) return { success: false, error: response.error };
+  refresh(subscriptionId);
   return { success: true };
 }

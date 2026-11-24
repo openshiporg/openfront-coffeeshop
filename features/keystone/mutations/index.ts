@@ -27,6 +27,18 @@ import getCoffeeMenu from "./getCoffeeMenu";
 import updateCateringOrderStatus from "./updateCateringOrderStatus";
 import { adjustCoffeeLoyaltyAccount, cancelCoffeePurchaseOrder, getCoffeeCustomerCatering, requestCafeCatering } from "./coffeeCoverageCommands";
 import updateSubscriptionStatus from "./updateSubscriptionStatus";
+import {
+  cancelCafeSubscription,
+  confirmCafeSubscription,
+  getCafeMembership,
+  getCafeMembershipPlans,
+  getCafeSubscriptionProgram,
+  lookupCafeSubscribers,
+  manageCafeSubscription,
+  saveCafeSubscriptionPlan,
+  setCafeSubscriptionsEnabled,
+  startCafeSubscriptionCheckout,
+} from "./cafeSubscriptions";
 import updatePosOrderStatus from "./updatePosOrderStatus";
 import refundCafePayment from "./refundCafePayment";
 import recordCafePayment from "./recordCafePayment";
@@ -61,6 +73,10 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         confirmCafeGiftCardOrder(giftCardId: ID!, token: String!): CafeGiftCardOrder!
         getCafeGiftCards(search: String): CafeGiftCardList!
         lookupCafeGiftCard(code: String!): CafeGiftCardView!
+        getCafeMembershipPlans: CafeMembershipOffer!
+        getCafeMembership: CafeMembership
+        getCafeSubscriptionProgram(checkWebhook: Boolean): CafeSubscriptionProgram!
+        lookupCafeSubscribers(search: String!): [CafeSubscriberMatch!]!
         getCafeOrder(orderId: ID!, secretKey: String): CafeOrderProjection
         getCafeLoyaltyAccount(email: String!, orderId: ID, secretKey: String): CafeLoyaltyProjection
         getCoffeeKdsRecoveryScope: CoffeeKdsRecoveryScope
@@ -93,6 +109,8 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
           externalCardApproved: Boolean
           cashTenderedCents: Int
           redeemDrinkCredit: Boolean
+          useSubscription: Boolean
+          subscriptionId: ID
           items: [CafePickupOrderItemInput!]!
         ): CafeOrderReceipt!
 
@@ -143,6 +161,38 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
           subscriptionId: ID!
           status: String!
         ): Subscription
+
+        startCafeSubscriptionCheckout(
+          planId: ID!
+          expectedPriceCents: Int!
+          returnUrl: String!
+          idempotencyKey: String!
+        ): CafeSubscriptionCheckout!
+
+        confirmCafeSubscription: CafeMembership
+
+        cancelCafeSubscription(resume: Boolean, idempotencyKey: String!): CafeMembership
+
+        setCafeSubscriptionsEnabled(enabled: Boolean!): CafeSubscriptionProgram!
+
+        saveCafeSubscriptionPlan(
+          planId: ID
+          name: String!
+          description: String
+          status: String!
+          priceCents: Int!
+          billingInterval: String!
+          percentOff: Int!
+          itemScope: String!
+          eligibleItemIds: [ID!]
+          extrasPolicy: String!
+          dailyLimit: Int
+          cycleLimit: Int
+          minMinutesBetween: Int
+          sortOrder: Int
+        ): SubscriptionPlan!
+
+        manageCafeSubscription(subscriptionId: ID!, action: String!, idempotencyKey: String!): Subscription
 
         updatePosOrderStatus(
           posOrderId: ID!
@@ -433,6 +483,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         weeklyHours: JSON
         pickupLeadTimeMinutes: Int
         onlinePayment: Boolean!
+        membershipOffered: Boolean!
       }
 
       type CoffeeOnboardingResult {
@@ -471,6 +522,24 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
       }
 
       type CafeGiftCardOptions { online: Boolean! amounts: [Int!]! currencyCode: String! }
+      type CafeMembershipPlan { id: ID! name: String! description: String! priceCents: Int! billingInterval: String! benefits: [String!]! billing: [String!]! }
+      type CafeMembershipOffer { enabled: Boolean! currencyCode: String! plans: [CafeMembershipPlan!]! }
+      type CafeMembershipCharge { id: ID! status: String! amountCents: Int! refundedAmountCents: Int! paidAt: String periodStart: String periodEnd: String }
+      type CafeMembership {
+        id: ID! subscriptionNumber: String! status: String! planName: String! priceCents: Int! billingInterval: String! currencyCode: String! timezone: String!
+        memberCode: String entitled: Boolean! startedAt: String currentPeriodEnd: String renewsAt: String cancelAtPeriodEnd: Boolean! cancelledAt: String
+        benefits: [String!]! billing: [String!]! usedToday: Int! remainingToday: Int usedThisPeriod: Int! remainingThisPeriod: Int waitMinutes: Int!
+        payNowUrl: String charges: [CafeMembershipCharge!]!
+      }
+      type CafeSubscriptionCheckout { checkoutUrl: String! }
+      type CafeSubscriptionProgram {
+        enabled: Boolean! billingReady: Boolean! plansOnSale: Int! planCount: Int! liveMembers: Int! pastDueMembers: Int! canEnable: Boolean! blockers: [String!]!
+        webhook: String! missingEvents: [String!]! currencyCode: String! timezone: String!
+      }
+      type CafeSubscriberMatch {
+        subscriptionId: ID! memberName: String! memberEmail: String! planName: String! status: String! entitled: Boolean! summary: String! note: String!
+        remainingToday: Int remainingThisPeriod: Int waitMinutes: Int!
+      }
       type CafeGiftCardCheckout { success: Boolean! checkoutUrl: String }
       type CafeGiftCardOrder { status: String! amount: Int! currencyCode: String! recipientName: String recipientEmail: String code: String expiresAt: String emailedTo: String }
       type CafeGiftCardView {
@@ -493,6 +562,10 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         confirmCafeGiftCardOrder,
         getCafeGiftCards,
         lookupCafeGiftCard,
+        getCafeMembershipPlans,
+        getCafeMembership,
+        getCafeSubscriptionProgram,
+        lookupCafeSubscribers,
         getCoffeeCustomerOrders,
         getCoffeeCustomerCatering,
         getCafeOrder,
@@ -521,6 +594,12 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         adjustCoffeeLoyaltyAccount,
         cancelCoffeePurchaseOrder,
         updateSubscriptionStatus,
+        startCafeSubscriptionCheckout,
+        confirmCafeSubscription,
+        cancelCafeSubscription,
+        setCafeSubscriptionsEnabled,
+        saveCafeSubscriptionPlan,
+        manageCafeSubscription,
         updatePosOrderStatus,
         applyCafeLoyalty,
         initiateCafePaymentSession,

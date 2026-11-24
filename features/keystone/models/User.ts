@@ -58,6 +58,7 @@ export const User = list({
     cafeOrders: relationship({ ref: 'CafeOrder.customer', many: true, access: { create: denyAll, update: denyAll } }),
     payments: relationship({ ref: 'Payment.customer', many: true, access: { create: denyAll, update: denyAll } }),
     loyaltyAccount: relationship({ ref: 'LoyaltyAccount.customer', access: { create: denyAll, update: denyAll } }),
+    subscriptions: relationship({ ref: 'Subscription.customer', many: true, access: { create: denyAll, update: denyAll } }),
     ...trackingFields,
   },
 });

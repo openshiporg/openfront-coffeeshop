@@ -1,6 +1,6 @@
 import { list } from "@keystone-6/core";
 import { denyAll } from "@keystone-6/core/access";
-import { decimal, integer, json, relationship, select, text } from "@keystone-6/core/fields";
+import { checkbox, decimal, integer, json, relationship, select, text } from "@keystone-6/core/fields";
 
 import { permissions } from "../access";
 import { mergeStoreSettingRecord } from "../lib/store-setting-merge";
@@ -113,7 +113,13 @@ export const StoreSetting = list({
     payments: relationship({ ref: "Payment.store", many: true, access: { create: denyAll, update: denyAll } }),
     loyaltyAccounts: relationship({ ref: "LoyaltyAccount.store", many: true, access: { create: denyAll, update: denyAll } }),
     giftCards: relationship({ ref: "GiftCard.store", many: true, access: { create: denyAll, update: denyAll } }),
+    // Memberships are optional and off until the merchant turns them on from the Subscriptions page
+    // (setCafeSubscriptionsEnabled checks card billing and a plan on sale first).
+    subscriptionsEnabled: checkbox({ defaultValue: false, access: { create: denyAll, update: denyAll }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
     subscriptions: relationship({ ref: "Subscription.store", many: true, access: { create: denyAll, update: denyAll } }),
+    subscriptionPlans: relationship({ ref: "SubscriptionPlan.store", many: true, access: { create: denyAll, update: denyAll } }),
+    subscriptionCharges: relationship({ ref: "SubscriptionCharge.store", many: true, access: { create: denyAll, update: denyAll } }),
+    subscriptionRedemptions: relationship({ ref: "SubscriptionRedemption.store", many: true, access: { create: denyAll, update: denyAll } }),
     cateringOrders: relationship({ ref: "CateringOrder.store", many: true, access: { create: denyAll, update: denyAll } }),
     paymentEvents: relationship({ ref: "PaymentEvent.store", many: true, access: { create: denyAll, update: denyAll } }),
     inventoryItems: relationship({ ref: "InventoryItem.store", many: true, access: { create: denyAll, update: denyAll } }),

@@ -126,6 +126,7 @@ export const coffeeBoundaryTypeDefs = String.raw`
     tax: Int!
     tip: Int
     discount: Int
+    discountLabel: String
     total: Int!
     currencyCode: String!
     specialInstructions: String
@@ -302,6 +303,7 @@ export const coffeeBoundaryTypeDefs = String.raw`
   }
   type CoffeePosProjection {
     operatorId: ID!
+    membershipsInUse: Boolean!
     storeId: ID!
     items: [CoffeeMenuItemProjection!]!
     hasMore: Boolean!
@@ -317,6 +319,17 @@ export const coffeeBoundaryTypeDefs = String.raw`
     unitPrice: Int!
     lineTotal: Int!
   }
+  type CafeOrderQuoteMembership {
+    subscriptionId: ID!
+    planName: String!
+    entitled: Boolean!
+    applied: Boolean!
+    discount: Int!
+    drinks: Int!
+    remainingToday: Int
+    remainingThisPeriod: Int
+    note: String!
+  }
   type CafeOrderQuote {
     subtotal: Int!
     tax: Int!
@@ -325,6 +338,7 @@ export const coffeeBoundaryTypeDefs = String.raw`
     discount: Int!
     drinkCredits: Int!
     drinkCreditValue: Int!
+    membership: CafeOrderQuoteMembership
     currencyCode: String!
     quoteFingerprint: String!
     estimatedPickupMinutes: Int!
@@ -446,7 +460,7 @@ export const coffeeBoundaryTypeDefs = String.raw`
     getCoffeeMenuManager(search: String, categoryId: ID, cursor: String, limit: Int = 50): CoffeeManagedMenuProjection!
     getCoffeeMenuInventoryOptions(search: String, limit: Int = 25): CoffeeMenuInventoryOptions!
     getCoffeePosRegister(search: String, categoryId: ID, cursor: String, limit: Int = 48): CoffeePosProjection!
-    quoteCafeOrder(items: [CafePickupOrderItemInput!]!, tipCents: Int, requestedPickupMinutes: Int, redeemDrinkCredit: Boolean): CafeOrderQuote!
+    quoteCafeOrder(items: [CafePickupOrderItemInput!]!, tipCents: Int, requestedPickupMinutes: Int, redeemDrinkCredit: Boolean, useSubscription: Boolean, subscriptionId: ID): CafeOrderQuote!
     getCoffeeReports(period: String, startDate: String, endDate: String, lowStockPage: Int): CoffeeReportsProjection!
     getCoffeeOperations(receiptCursor: String, purchaseSupplierSearch: String, purchaseSupplierCursor: String, purchaseInventorySearch: String, purchaseInventoryCursor: String, inventoryWasteSearch: String, inventoryWasteCursor: String, prepBatchSearch: String, prepBatchCursor: String, recipeSearch: String, recipeCursor: String, staffSearch: String, staffCursor: String, shiftCursor: String): CoffeeOperationsProjection!
   }

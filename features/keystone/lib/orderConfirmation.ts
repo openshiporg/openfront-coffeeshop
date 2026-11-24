@@ -14,6 +14,7 @@ type ConfirmedOrder = {
   tax: number;
   tip?: number | null;
   discount?: number | null;
+  subscriptionRedemptionsCount?: number | null;
   total: number;
   currencyCode?: string | null;
   secretKey?: string | null;
@@ -47,7 +48,7 @@ export async function sendOrderConfirmation(order: ConfirmedOrder) {
       })),
       totals: [
         { label: "Subtotal", value: money(order.subtotal) },
-        ...(order.discount ? [{ label: "Free drink (rewards)", value: `−${money(order.discount)}` }] : []),
+        ...(order.discount ? [{ label: order.subscriptionRedemptionsCount ? "Membership" : "Free drink (rewards)", value: `−${money(order.discount)}` }] : []),
         { label: "Tax", value: money(order.tax) },
         ...(order.tip ? [{ label: "Tip", value: money(order.tip) }] : []),
         { label: "Total", value: money(order.total) },

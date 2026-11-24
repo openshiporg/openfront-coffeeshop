@@ -19,6 +19,8 @@ export type PickupOrderRequest = {
   paymentMethod?: string;
   tipCents?: number;
   redeemDrinkCredit?: boolean;
+  /** Take the signed-in customer's membership benefit off this order. The server decides what it covers. */
+  useSubscription?: boolean;
   quoteFingerprint: string;
   items: PickupOrderItemInput[];
 };
@@ -58,6 +60,8 @@ export type CafePickupOrder = {
   tax: number;
   tip?: number;
   discount?: number;
+  /** What the discount was ("Membership", "Free drink (rewards)"). */
+  discountLabel?: string | null;
   total: number;
   currencyCode: string;
   secretKey?: string | null;
@@ -77,6 +81,8 @@ export type CafeOrderQuote = {
   /** The signed-in customer's free drinks, and what one would take off this ticket. */
   drinkCredits: number;
   drinkCreditValue: number;
+  /** The signed-in customer's membership as it applies to this ticket; null when they have none. */
+  membership?: { planName: string; entitled: boolean; applied: boolean; discount: number; drinks: number; remainingToday?: number | null; remainingThisPeriod?: number | null; note: string } | null;
   total: number;
   currencyCode: string;
   quoteFingerprint: string;
@@ -85,9 +91,10 @@ export type CafeOrderQuote = {
 };
 
 const QUOTE_CAFE_ORDER_QUERY = `
-  query QuoteCafeOrder($items: [CafePickupOrderItemInput!]!, $tipCents: Int, $requestedPickupMinutes: Int, $redeemDrinkCredit: Boolean) {
-    quoteCafeOrder(items: $items, tipCents: $tipCents, requestedPickupMinutes: $requestedPickupMinutes, redeemDrinkCredit: $redeemDrinkCredit) {
+  query QuoteCafeOrder($items: [CafePickupOrderItemInput!]!, $tipCents: Int, $requestedPickupMinutes: Int, $redeemDrinkCredit: Boolean, $useSubscription: Boolean) {
+    quoteCafeOrder(items: $items, tipCents: $tipCents, requestedPickupMinutes: $requestedPickupMinutes, redeemDrinkCredit: $redeemDrinkCredit, useSubscription: $useSubscription) {
       subtotal tax tip discount drinkCredits drinkCreditValue total currencyCode quoteFingerprint estimatedPickupMinutes
+      membership { planName entitled applied discount drinks remainingToday remainingThisPeriod note }
       lines { index menuItemId name quantity unitPrice lineTotal }
     }
   }
@@ -107,6 +114,7 @@ const CREATE_PICKUP_ORDER_MUTATION = `
     $paymentMethod: String
     $tipCents: Int
     $redeemDrinkCredit: Boolean
+    $useSubscription: Boolean
     $items: [CafePickupOrderItemInput!]!
   ) {
     createCafePickupOrder(
@@ -122,6 +130,7 @@ const CREATE_PICKUP_ORDER_MUTATION = `
       paymentMethod: $paymentMethod
       tipCents: $tipCents
       redeemDrinkCredit: $redeemDrinkCredit
+      useSubscription: $useSubscription
       items: $items
     ) {
       id
@@ -150,9 +159,9 @@ const CREATE_PICKUP_ORDER_MUTATION = `
   }
 `;
 
-export async function quoteCafePickupOrder(items: PickupOrderItemInput[], options: { requestedPickupMinutes?: number; tipCents?: number; redeemDrinkCredit?: boolean } = {}) {
+export async function quoteCafePickupOrder(items: PickupOrderItemInput[], options: { requestedPickupMinutes?: number; tipCents?: number; redeemDrinkCredit?: boolean; useSubscription?: boolean } = {}) {
   if (!items.length) return { success: true as const, quote: null };
-  const response = await cafeRequest<{ quoteCafeOrder: CafeOrderQuote }>(QUOTE_CAFE_ORDER_QUERY, { items, tipCents: options.tipCents ?? 0, requestedPickupMinutes: options.requestedPickupMinutes ?? null, redeemDrinkCredit: options.redeemDrinkCredit || null });
+  const response = await cafeRequest<{ quoteCafeOrder: CafeOrderQuote }>(QUOTE_CAFE_ORDER_QUERY, { items, tipCents: options.tipCents ?? 0, requestedPickupMinutes: options.requestedPickupMinutes ?? null, redeemDrinkCredit: options.redeemDrinkCredit || null, useSubscription: options.useSubscription || null });
   if (!response.success) return { success: false as const, error: response.error, customerMessage: response.customerMessage };
   return { success: true as const, quote: response.data.quoteCafeOrder };
 }

@@ -72,7 +72,7 @@ Manage cafe and counter orders, item production states, register shifts, cash mo
 Track ingredients, recipes, inventory items and lots, purchase orders, prep batches, stock consumption, and waste.
 
 ### Payments & Retention
-Record payments and refunds, manage loyalty accounts and events, and update catering orders and subscriptions. Online checkout uses configured Stripe or PayPal adapters; manual payment recording is operator-only.
+Record payments and refunds, manage loyalty accounts and events, and update catering orders. Optionally sell memberships: plans with a weekly or monthly price that take a set amount off eligible drinks at checkout and the register, billed through Stripe (off until the merchant turns it on; see `docs/subscriptions-design.md`). Online checkout uses configured Stripe or PayPal adapters; manual payment recording is operator-only.
 
 ## Architecture
 

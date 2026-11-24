@@ -4,6 +4,7 @@ import { MarkerTick } from "../components/MarkerTick";
 import { StorefrontShell } from "../components/StorefrontShell";
 import { CustomerAccountForm } from "../components/CustomerAccountForm";
 import { CustomerProfileForm } from "../components/CustomerProfileForm";
+import { MembershipPanel } from "../components/MembershipPanel";
 import { customerSignOut, getCustomerAccount } from "../lib/data/account";
 import { lookupCafeLoyalty } from "../lib/data/loyalty";
 import { getCustomerCatering } from "../lib/data/catering";
@@ -110,8 +111,8 @@ async function CateringPanel({ timeZone, currencyCode }: { timeZone?: string | n
   );
 }
 
-async function AccountContent({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
-  const { after } = await searchParams;
+async function AccountContent({ searchParams }: { searchParams: Promise<{ after?: string; membership?: string }> }) {
+  const { after, membership } = await searchParams;
   const store = await getCoffeeStore().catch(() => null);
   let account;
   try { account = await getCustomerAccount(after); }
@@ -175,6 +176,7 @@ async function AccountContent({ searchParams }: { searchParams: Promise<{ after?
           ) : null}
         </section>
         <div className="sf-stack">
+          <MembershipPanel offered={Boolean(store?.membershipOffered)} justPaid={membership === "done"} />
           {account.user.email ? <RewardsPanel email={account.user.email} /> : null}
           <CateringPanel timeZone={store?.timezone} currencyCode={store?.currencyCode || "USD"} />
           <CustomerProfileForm name={account.user.name} phone={account.user.phone} />
@@ -184,6 +186,6 @@ async function AccountContent({ searchParams }: { searchParams: Promise<{ after?
   );
 }
 
-export default function AccountPage(props: { searchParams: Promise<{ after?: string }> }) {
+export default function AccountPage(props: { searchParams: Promise<{ after?: string; membership?: string }> }) {
   return <StorefrontShell active="account"><AccountContent {...props} /></StorefrontShell>;
 }

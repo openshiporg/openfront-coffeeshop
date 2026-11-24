@@ -11,6 +11,7 @@ import { requireCurrentCoffeeCapability } from "./coffeeKdsAuthority";
 import { assertCafeRequirementsInStock, cafeEarliestPickupMinutes, cafeMenuItemImageReference, cafeReceiptKeyMatches, isPublishedMenuItem, normalizeCafeReceiptKey } from "./cafeStorefrontPolicy";
 import { cafeCustomerError } from "../lib/cafeCustomerError";
 import { redeemDrinkCreditInTx } from "./drinkCreditRedemption";
+import { lockMembershipBenefit, recordMembershipRedemptions, type MembershipSelector } from "./subscriptionRedemption";
 import { sendOrderConfirmation } from "../lib/orderConfirmation";
 
 interface CafePickupOrderItemInput {
@@ -71,6 +72,10 @@ interface CreateCafePickupOrderArgs {
   cashTenderedCents?: number | null;
   /** Storefront: spend one of the signed-in customer's drink credits on this order (drinkCreditRedemption). */
   redeemDrinkCredit?: boolean | null;
+  /** Storefront: take the signed-in customer's membership benefit off this order (subscriptionRedemption). */
+  useSubscription?: boolean | null;
+  /** POS: the member staff attached to this ticket (lookupCafeSubscribers). */
+  subscriptionId?: string | null;
   items: CafePickupOrderItemInput[];
 }
 type CafePickupOrderResult = {
@@ -141,7 +146,7 @@ type CreateCafePickupOrderContext = {
 };
 
 const ORDER_RETURN_QUERY = `
-  id orderNumber status handoffCode customerName customerEmail pickupName promisedAt subtotal tax tip discount total currencyCode secretKey requestFingerprint
+  id orderNumber status handoffCode customerName customerEmail pickupName promisedAt subtotal tax tip discount subscriptionRedemptionsCount total currencyCode secretKey requestFingerprint
   store { name timezone }
   orderItems { id quantity itemNameSnapshot imagePathSnapshot customizationsSummary modifierSnapshot specialInstructions price }
 `;
@@ -360,11 +365,27 @@ async function createOrderTransaction({
   const redeem = !isStaff && args.redeemDrinkCredit === true;
   const creditValue = redeem ? drinkCreditDiscount(pricedLines) : 0;
   if (redeem && !creditValue) throw cafeCustomerError("A free drink covers a drink; add one to use it");
-  const { subtotal, tax, tip, total, discount } = calculateCafeTotals(pricedLines, taxRateBasisPoints, Number(args.tipCents || 0), creditValue);
+  // Membership benefit: entitlement and limits are re-read under the subscription lock, which is held until
+  // commit. Whatever no longer applies simply does not come off; the reviewed-total check below then tells
+  // the customer or cashier the total changed. Never combined with a rewards free drink.
+  const pricedAt = new Date();
+  const memberSelector: MembershipSelector = isStaff ? { subscriptionId: args.subscriptionId || null } : { customerId: args.useSubscription === true && session?.listKey === "User" ? session.itemId : null };
+  const membership = !redeem && (memberSelector.subscriptionId || memberSelector.customerId)
+    ? await lockMembershipBenefit(tx as never, {
+      storeId,
+      selector: memberSelector,
+      lines: normalizedItems.map((item, index) => ({ index, menuItemId: item.menuItem.id, basePrice: item.menuItem.price, unitPrice: item.unitPrice, quantity: item.quantity, barStation: item.menuItem.barStation })),
+      timezone: settings.timezone,
+      now: pricedAt,
+    })
+    : null;
+  if (args.subscriptionId && !membership) throw cafeCustomerError("That member wasn't found. Look them up again.");
+  const memberDiscount = membership?.entitled ? membership.benefit?.discount || 0 : 0;
+  const { subtotal, tax, tip, total, discount } = calculateCafeTotals(pricedLines, taxRateBasisPoints, Number(args.tipCents || 0), redeem ? creditValue : memberDiscount);
   if (!isStaff && tip > subtotal) throw cafeCustomerError("The tip can't be more than the order itself");
   if (args.quoteFingerprint) {
     const current = cafeQuoteFingerprint({ storeId, currencyCode: settings.currencyCode, taxRateBasisPoints, lines: pricedLines, subtotal, tax, discount, tip, total });
-    if (current !== args.quoteFingerprint) throw cafeCustomerError("Prices or tax changed since this ticket was reviewed. Review the updated total and submit again.");
+    if (current !== args.quoteFingerprint) throw cafeCustomerError(membership ? "Prices, tax or the membership benefit changed since this ticket was reviewed. Review the updated total and submit again." : "Prices or tax changed since this ticket was reviewed. Review the updated total and submit again.");
   }
   // A zero-total ticket needs no tender: no payment row, no card or cash movement.
   const tenderRequired = isImmediateTender && total > 0;
@@ -422,6 +443,16 @@ async function createOrderTransaction({
   }
 
   if (redeem) await redeemDrinkCreditInTx(tx as never, { session, storeId, orderId: order.id, orderNumber, discount });
+  const memberDrinks = membership && memberDiscount > 0
+    ? await recordMembershipRedemptions(tx as never, membership, {
+      storeId,
+      orderId: order.id,
+      channel: orderSource === "online" ? "online" : "pos",
+      recordedById: isStaff ? session?.itemId || null : null,
+      itemNames: new Map(normalizedItems.map((item, index) => [index, item.menuItem.name])),
+      now: pricedAt,
+    })
+    : 0;
 
   if (isImmediateTender) {
     await consumeCafeInventoryRequirements(tx, {
@@ -522,7 +553,9 @@ async function createOrderTransaction({
         tax,
         tip,
         total,
-        ...(discount ? { discount, drinkCreditRedeemed: true } : {}),
+        ...(discount ? { discount } : {}),
+        ...(redeem ? { drinkCreditRedeemed: true } : {}),
+        ...(membership && memberDrinks ? { membership: { subscriptionId: membership.subscriptionId, planName: membership.planName, drinks: memberDrinks } } : {}),
         paymentMethod,
         lines: normalizedItems.map((item) => ({
           menuItemId: item.menuItem.id,
@@ -574,6 +607,8 @@ export default async function createCafePickupOrder(
     throw cafeCustomerError("Cash received applies only to a cash sale, as a whole number of cents");
   }
   if (isStaff && args.redeemDrinkCredit) throw cafeCustomerError("Free drinks are used by the customer at checkout");
+  if (args.subscriptionId && !isStaff) throw new Error("Only staff can attach a member to a ticket");
+  if (args.useSubscription && args.redeemDrinkCredit) throw cafeCustomerError("Use your membership or a free drink on an order, not both");
   if (args.redeemDrinkCredit && !(context.session?.listKey === "User" && context.session.itemId)) throw cafeCustomerError("Sign in to the account that holds your rewards to use a free drink");
   if (!isStaff && (paymentMethod === "cash" || paymentMethod === "manual_card")) throw new Error("Immediate-tender payment methods are only available to staff");
   if (!isStaff && orderSource !== "online") throw new Error("Only staff may create non-online orders");
@@ -609,6 +644,8 @@ export default async function createCafePickupOrder(
     registerShiftId: args.registerShiftId || null,
     tipCents,
     ...(args.redeemDrinkCredit ? { redeemDrinkCredit: true } : {}),
+    ...(args.useSubscription === true ? { useSubscription: true } : {}),
+    ...(args.subscriptionId ? { subscriptionId: args.subscriptionId } : {}),
     ...(quoteFingerprint ? { quoteFingerprint } : {}),
     ...(paymentMethod === "manual_card" ? { externalCardReference, externalCardApproved: true } : {}),
     ...(args.cashTenderedCents != null ? { cashTenderedCents: args.cashTenderedCents } : {}),

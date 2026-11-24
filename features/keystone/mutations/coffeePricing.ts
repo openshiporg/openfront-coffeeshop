@@ -1,3 +1,4 @@
+import { DRINK_STATIONS } from "./drinkStations";
 import { fingerprintInput } from "./idempotency";
 
 export const DEFAULT_CAFE_TAX_BASIS_POINTS = 875;
@@ -46,8 +47,7 @@ export function calculateCafeTotals(lines: readonly CafeQuoteLineEvidence[], tax
   return { lineTotals, subtotal, discount, tax, tip, total };
 }
 
-/** Bar stations that make drinks; a drink credit covers one of these, never a pastry or a bag of beans. */
-export const DRINK_STATIONS = ["espresso_bar", "cold_bar", "brew_bar"] as const;
+export { DRINK_STATIONS };
 export const POINTS_PER_DRINK_CREDIT = 100;
 
 /** A drink credit takes one drink off: the dearest single drink on the ticket, options included. */

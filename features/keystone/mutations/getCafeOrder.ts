@@ -24,6 +24,7 @@ type CafeOrderLookupResult = {
   paidAt?: string | null;
   customerEmail?: string | null;
   discount?: number | null;
+  subscriptionRedemptionsCount?: number | null;
   loyaltyAccount?: { id: string } | null;
   payments?: SettlementEvidence[] | null;
   customer?: { id: string } | null;
@@ -84,6 +85,7 @@ export default async function getCafeOrder(
       paidAt
       customerEmail
       discount
+      subscriptionRedemptionsCount
       loyaltyAccount { id }
       payments { status amount refundIdempotencyKey }
       customer { id }
@@ -104,6 +106,8 @@ export default async function getCafeOrder(
     tax: order.tax,
     tip: order.tip || 0,
     discount: order.discount || 0,
+    // What the discount was: a membership benefit, or a rewards free drink.
+    discountLabel: !order.discount ? null : order.subscriptionRedemptionsCount ? "Membership" : "Free drink (rewards)",
     total: order.total,
     currencyCode: order.currencyCode || "USD",
     specialInstructions: order.specialInstructions || null,

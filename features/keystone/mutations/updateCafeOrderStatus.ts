@@ -1,4 +1,5 @@
 import { restoreDrinkCreditInTx } from "./drinkCreditRedemption";
+import { restoreMembershipRedemptions } from "./subscriptionRedemption";
 import { permissions, type Session } from "../access";
 import { assertCoffeeStoreOwnership, recordCoffeeCommandReceipt, getPrimaryCoffeeStoreId } from "../lib/coffeeCommandReceipt";
 import { CAFE_ORDER_TRANSITIONS, evaluateTransition } from "./transitionPolicy";
@@ -155,6 +156,7 @@ export default async function updateCafeOrderStatus(
     if (status === "cancelled") {
       await releaseOrderReservations(tx, existing, storeId, actorId, now);
       await restoreDrinkCreditInTx(tx as never, existing, "cancelled");
+      await restoreMembershipRedemptions(tx as never, existing.id, "Order cancelled");
     }
     const timestampField = statusTimestampMap[status];
     await tx.cafeOrder.update({

@@ -106,6 +106,18 @@ export default async function handleCafePaymentWebhook(_root: unknown, args: Arg
   const key = replayKey(provider.code, verified.eventId);
   const hash = payloadHash(args.rawBody);
 
+  // Membership events (checkout, invoices, subscription changes): the reconcile reads Stripe back, so it
+  // is safe to repeat and runs before the replay record is written. A failure rejects the event and
+  // Stripe sends it again.
+  let membershipEvent = false;
+  if (verified.subscription) {
+    const seen = await (context.prisma as unknown as { paymentEvent: TransactionClient["paymentEvent"] }).paymentEvent.findUnique({ where: { replayKey: key }, select: { id: true, storeId: true, payloadHash: true, paymentId: true, orderId: true } });
+    if (!seen) {
+      const { handleCafeSubscriptionEvent } = await import("./cafeSubscriptions");
+      membershipEvent = (await handleCafeSubscriptionEvent(context.prisma as never, verified.subscription)).handled;
+    }
+  }
+
   return context.prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(
       "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
@@ -124,8 +136,12 @@ export default async function handleCafePaymentWebhook(_root: unknown, args: Arg
       return { success: true, replayed: true, paymentId: existing.paymentId, orderId: existing.orderId };
     }
 
-    const payment = await findPayment(tx, provider.code, verified);
-    if (verified.status !== "ignored" && !payment) throw new Error("Webhook payment was not found");
+    const payment = membershipEvent ? null : await findPayment(tx, provider.code, verified);
+    // Every order payment this app starts carries its payment and order ids. An event with neither is for
+    // something else on the same Stripe account (a membership invoice's own payment intent, another
+    // product): it is recorded as ignored, never rejected into days of provider retries.
+    const foreign = !payment && !verified.paymentId && !verified.orderId;
+    if (verified.status !== "ignored" && !payment && !membershipEvent && !foreign) throw new Error("Webhook payment was not found");
     if (payment) {
       assertCoffeeStoreOwnership(payment.storeId, storeId, "Payment");
       if (payment.order) assertCoffeeStoreOwnership(payment.order.storeId, storeId, "Payment order");
@@ -171,7 +187,7 @@ export default async function handleCafePaymentWebhook(_root: unknown, args: Arg
         providerEventId: verified.eventId,
         eventType: verified.eventType,
         payloadHash: hash,
-        status: verified.status === "ignored" ? "ignored" : "processed",
+        status: membershipEvent ? "processed" : verified.status === "ignored" || !payment ? "ignored" : "processed",
         paymentId: payment?.id || null,
         orderId: payment?.orderId || verified.orderId || null,
         processedAt: new Date(),
@@ -181,8 +197,8 @@ export default async function handleCafePaymentWebhook(_root: unknown, args: Arg
     await recordCoffeeCommandReceipt(tx as never, {
       storeId,
       eventKey: `payment-webhook:${key}:v1`,
-      eventType: `payment.${verified.status}`,
-      aggregateType: "payment",
+      eventType: membershipEvent ? "subscription.provider_event" : `payment.${payment ? verified.status : "ignored"}`,
+      aggregateType: membershipEvent ? "subscription" : "payment",
       aggregateId: payment?.id || verified.paymentId || verified.providerPaymentId || verified.eventId,
       payload: { providerCode: provider.code, providerEventId: verified.eventId, eventType: verified.eventType, status: verified.status, paymentId: payment?.id || null, orderId: payment?.orderId || verified.orderId || null, amount: verified.amount ?? null, currencyCode: verified.currencyCode || null },
     });

@@ -29,6 +29,8 @@ export default async function updateSubscriptionStatus(_root: unknown, args: { s
     if (!existing) throw new Error("Subscription not found");
     const storeId = await getPrimaryCoffeeStoreId(tx as never);
     assertCoffeeStoreOwnership(existing.storeId, storeId, "Subscription");
+    // A billed membership follows Stripe (manageCafeSubscription); only earlier hand-kept records change here.
+    if (existing.stripeSubscriptionId || existing.checkoutSessionId) throw new Error("This membership is billed by card. Use its billing actions instead.");
     const transition = evaluateTransition(SUBSCRIPTION_TRANSITIONS, String(existing.status), args.status);
     if (transition.replay) return String(existing.id);
     const now = new Date();

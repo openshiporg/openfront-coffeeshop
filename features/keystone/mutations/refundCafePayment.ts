@@ -10,6 +10,7 @@ import { cafeCustomerError } from "../lib/cafeCustomerError";
 import { reverseLoyaltyEarning } from "./loyaltyReversal";
 import { CAFE_ORDER_TRANSITIONS, PAYMENT_TRANSITIONS, evaluateTransition } from "./transitionPolicy";
 import { restoreDrinkCreditInTx } from "./drinkCreditRedemption";
+import { restoreMembershipRedemptions } from "./subscriptionRedemption";
 import { releaseOrderReservations } from "./updateCafeOrderStatus";
 
 type Args = { paymentId: string; amount?: number | null; reason?: string | null; externalRefundReference?: string | null; idempotencyKey?: string | null };
@@ -173,6 +174,7 @@ export default async function refundCafePayment(_root: unknown, args: Args, cont
     }
     if (!duplicate) {
       await restoreDrinkCreditInTx(tx as never, { id: String(order.id), orderNumber: String(order.orderNumber) }, "refunded");
+      await restoreMembershipRedemptions(tx as never, String(order.id), "Order refunded");
       await tx.cafeOrder.update({ where: { id: order.id }, data: { status: "refunded" } });
       await tx.posOrder.updateMany({ where: { cafeOrderId: order.id, status: "paid" }, data: { status: "refunded" } });
     }

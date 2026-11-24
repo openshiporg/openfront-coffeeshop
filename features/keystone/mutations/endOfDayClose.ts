@@ -2,6 +2,7 @@ import { recordCoffeeCommandReceipt } from "../lib/coffeeCommandReceipt";
 import { hasCafeSettlement, lockCoffeeOrder } from "./coffeeOrderPolicy";
 import { releaseAbandonedOnlinePayments } from "./onlinePaymentRelease";
 import { restoreDrinkCreditInTx } from "./drinkCreditRedemption";
+import { restoreMembershipRedemptions } from "./subscriptionRedemption";
 import { releaseOrderReservations, type TransactionClient } from "./updateCafeOrderStatus";
 
 /**
@@ -91,6 +92,7 @@ export async function closePastDayOrders(prisma: Prisma, now = new Date()): Prom
         if (result === "cancelled") {
           await releaseOrderReservations(tx, order, store.id, null, now);
           await restoreDrinkCreditInTx(tx as never, order, "closed at end of day");
+          await restoreMembershipRedemptions(tx as never, String(order.id), "Order closed at end of day");
         }
         await tx.cafeOrder.update({ where: { id: order.id }, data: { status, ...(status === "completed" ? { completedAt: now } : { cancelledAt: now }) } });
         if (order.orderItems.length) {

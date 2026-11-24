@@ -11,6 +11,8 @@ import { getCafeInventoryRequirements } from "./coffeeInventoryConsumption";
 import { assertCafeRequirementsInStock, cafeEarliestPickupMinutes, isPublishedMenuItem } from "./cafeStorefrontPolicy";
 import { cafeCustomerError } from "../lib/cafeCustomerError";
 import { ownRewardsAccount } from "./drinkCreditRedemption";
+import { refreshMembershipIfStale } from "./cafeSubscriptions";
+import { findMembership, membershipNote, previewMembershipBenefit, type MembershipSelector } from "./subscriptionRedemption";
 import { MENU_STOCK_ITEM_SELECT, MENU_STOCK_MODIFIER_SELECT, cafeMenuStock, type MenuStockItem } from "./cafeMenuStock";
 
 type ListRow = Record<string, unknown> & { id: string };
@@ -602,10 +604,14 @@ export async function getCoffeePosRegister(_root: unknown, args: { search?: stri
     maxQuantity: stock.servings.get(item.id) ?? null,
     modifiers: (item.modifiers as Array<{ id: string; inStock: boolean }>).map((modifier) => ({ ...modifier, inStock: modifier.inStock !== false && !stock.modifiersOut.has(modifier.id) })),
   }));
-  return { operatorId: String(context.session?.itemId || ""), storeId: store.id, items, hasMore, nextCursor, categories, openShift: shifts[0] || null };
+  // The register offers the member field only where memberships exist: sold now, or members still on a plan.
+  const memberships = context.prisma as unknown as { storeSetting: { findUnique(args: Record<string, unknown>): Promise<{ subscriptionsEnabled?: boolean | null } | null> }; subscription: { count(args: Record<string, unknown>): Promise<number> } };
+  const membershipsInUse = Boolean((await memberships.storeSetting.findUnique({ where: { singletonKey: "primary" }, select: { subscriptionsEnabled: true } }))?.subscriptionsEnabled)
+    || await memberships.subscription.count({ where: { storeId: store.id, status: { in: ["active", "past_due"] } } }) > 0;
+  return { operatorId: String(context.session?.itemId || ""), storeId: store.id, items, hasMore, nextCursor, categories, openShift: shifts[0] || null, membershipsInUse };
 }
 
-export async function quoteCafeOrder(_root: unknown, args: { items?: QuoteItem[] | null; tipCents?: number | null; requestedPickupMinutes?: number | null; redeemDrinkCredit?: boolean | null }, context: Context) {
+export async function quoteCafeOrder(_root: unknown, args: { items?: QuoteItem[] | null; tipCents?: number | null; requestedPickupMinutes?: number | null; redeemDrinkCredit?: boolean | null; useSubscription?: boolean | null; subscriptionId?: string | null }, context: Context) {
   const items = validateCafeOrderLines(args.items || []);
   const isStaff = permissions.canManageOrders({ session: context.session });
   // Online customers may tip when they pay by card (Toast/Square order-ahead), capped at the order subtotal.
@@ -631,7 +637,7 @@ export async function quoteCafeOrder(_root: unknown, args: { items?: QuoteItem[]
     validateModifierSelections(menuItem, selected);
     const unitPrice = menuItem.price + selected.reduce((sum, modifier) => sum + number(modifier.priceAdjustment), 0);
     if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) throw new Error(`${menuItem.name} has an invalid calculated price`);
-    return { index, menuItemId: menuItem.id, name: menuItem.name, quantity: item.quantity, unitPrice, modifierIds, barStation: menuItem.barStation ?? null };
+    return { index, menuItemId: menuItem.id, name: menuItem.name, quantity: item.quantity, unitPrice, basePrice: menuItem.price, modifierIds, barStation: menuItem.barStation ?? null };
   });
   const taxRateBasisPoints = Number(store.taxRateBasisPoints ?? 875);
   const lineSubtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
@@ -643,7 +649,18 @@ export async function quoteCafeOrder(_root: unknown, args: { items?: QuoteItem[]
   // A quote applies the credit only when it can be spent (signed in, a credit left, a drink on the ticket);
   // checkout then sends redeemDrinkCredit with this quote's fingerprint and createCafePickupOrder spends it.
   const applyCredit = Boolean(args.redeemDrinkCredit) && drinkCredits > 0 && creditValue > 0;
-  const totals = calculateCafeTotals(lines, taxRateBasisPoints, tipCents, applyCredit ? creditValue : 0);
+  // Membership: the signed-in customer's own, or the member staff attached at the counter. The preview is
+  // always returned so the customer sees what the plan would cover; it comes off the total only when asked
+  // for, and never together with a rewards free drink. createCafePickupOrder recounts under the lock.
+  if (args.subscriptionId && !isStaff) throw new Error("Only staff can attach a member to a ticket");
+  const memberSelector: MembershipSelector = isStaff ? { subscriptionId: args.subscriptionId || null } : { customerId: context.session?.listKey === "User" ? context.session.itemId : null };
+  const quotedAt = new Date();
+  if (memberSelector.subscriptionId || memberSelector.customerId) await refreshMembershipIfStale(context.prisma as never, await findMembership(context.prisma as never, store.id, memberSelector));
+  const member = await previewMembershipBenefit(context.prisma as never, { storeId: store.id, selector: memberSelector, lines, timezone: store.timezone, now: quotedAt });
+  if (args.subscriptionId && !member) throw cafeCustomerError("That member wasn't found. Look them up again.");
+  const memberDiscount = member?.entitled ? member.benefit?.discount || 0 : 0;
+  const applyMembership = !applyCredit && memberDiscount > 0 && (isStaff ? Boolean(args.subscriptionId) : args.useSubscription === true);
+  const totals = calculateCafeTotals(lines, taxRateBasisPoints, tipCents, applyCredit ? creditValue : applyMembership ? memberDiscount : 0);
   const currency = await context.prisma.storeSetting.findUnique({ where: { singletonKey: "primary" }, select: { currencyCode: true } });
   const currencyCode = String(currency?.currencyCode || "USD");
   if (!isStaff) {
@@ -677,6 +694,17 @@ export async function quoteCafeOrder(_root: unknown, args: { items?: QuoteItem[]
     discount: totals.discount,
     drinkCredits,
     drinkCreditValue: creditValue,
+    membership: member ? {
+      subscriptionId: member.subscriptionId,
+      planName: member.planName,
+      entitled: member.entitled,
+      applied: applyMembership,
+      discount: memberDiscount,
+      drinks: member.benefit?.units.length || 0,
+      remainingToday: member.benefit?.remainingToday ?? null,
+      remainingThisPeriod: member.benefit?.remainingPeriod ?? null,
+      note: membershipNote(member),
+    } : null,
     currencyCode,
     quoteFingerprint: cafeQuoteFingerprint({ storeId: store.id, currencyCode, taxRateBasisPoints, lines, subtotal: totals.subtotal, tax: totals.tax, tip: totals.tip, total: totals.total, discount: totals.discount }),
     estimatedPickupMinutes,

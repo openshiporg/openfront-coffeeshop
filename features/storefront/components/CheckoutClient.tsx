@@ -50,6 +50,8 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
   const [subtotalHint, setSubtotalHint] = React.useState(0);
   // Rewards: a signed-in customer with a free drink chooses to use it on this order.
   const [useFreeDrink, setUseFreeDrink] = React.useState(false);
+  // Membership: a member's benefit comes off unless they turn it off for this order, or use a free drink instead.
+  const [useMembership, setUseMembership] = React.useState(true);
   const [lines, setLines] = React.useState<CartLine[]>([]);
   const [cartLoaded, setCartLoaded] = React.useState(false);
   const [customerName, setCustomerName] = React.useState(customer?.name || "");
@@ -110,11 +112,11 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
     setQuotePending(true);
     const timer = window.setTimeout(async () => {
       try {
-        let result = await quoteCafePickupOrder(quoteItems(lines), { redeemDrinkCredit: useFreeDrink });
+        let result = await quoteCafePickupOrder(quoteItems(lines), { redeemDrinkCredit: useFreeDrink, useSubscription: useMembership && !useFreeDrink });
         if (requestId !== quoteRequest.current) return;
         if (result.success && result.quote) setSubtotalHint(result.quote.subtotal);
         if (result.success && result.quote && tipCentsFor(result.quote.subtotal) > 0) {
-          result = await quoteCafePickupOrder(quoteItems(lines), { tipCents: tipCentsFor(result.quote.subtotal), redeemDrinkCredit: useFreeDrink });
+          result = await quoteCafePickupOrder(quoteItems(lines), { tipCents: tipCentsFor(result.quote.subtotal), redeemDrinkCredit: useFreeDrink, useSubscription: useMembership && !useFreeDrink });
           if (requestId !== quoteRequest.current) return;
         }
         if (result.success && result.quote) {
@@ -134,7 +136,7 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
       }
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [lines, quoteRetry, tipPercent, payOnline, useFreeDrink]);
+  }, [lines, quoteRetry, tipPercent, payOnline, useFreeDrink, useMembership]);
 
   React.useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -229,7 +231,7 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
     setPending(false);
     // If the current price/tax/pickup terms moved, retrying the old request cannot succeed.
     try {
-      const fresh = await quoteCafePickupOrder(current.request.items, { tipCents: current.request.tipCents, redeemDrinkCredit: current.request.redeemDrinkCredit });
+      const fresh = await quoteCafePickupOrder(current.request.items, { tipCents: current.request.tipCents, redeemDrinkCredit: current.request.redeemDrinkCredit, useSubscription: current.request.useSubscription });
       if (fresh.success && fresh.quote && fresh.quote.quoteFingerprint !== current.request.quoteFingerprint) {
         setError("Prices, tax or availability changed since you reviewed this ticket. If the cafe hasn’t contacted you, discard this request and review the updated total.");
         return;
@@ -257,7 +259,8 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
       specialInstructions: notes.trim() || undefined,
       paymentMethod: "manual",
       ...(quote.tip > 0 ? { tipCents: quote.tip } : {}),
-      ...(quote.discount > 0 ? { redeemDrinkCredit: true } : {}),
+      ...(quote.discount > 0 && !quote.membership?.applied ? { redeemDrinkCredit: true } : {}),
+      ...(quote.membership?.applied ? { useSubscription: true } : {}),
       quoteFingerprint: quote.quoteFingerprint,
       items: quoteItems(lines),
     };
@@ -394,7 +397,7 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
                   </div>
                   {quote && quote.discount > 0 ? (
                     <div>
-                      <dt>Free drink (rewards)</dt>
+                      <dt>{quote.membership?.applied ? `Membership · ${quote.membership.planName}` : "Free drink (rewards)"}</dt>
                       <dd>−{formatMoney(quote.discount, currency)}</dd>
                     </div>
                   ) : null}
@@ -469,6 +472,24 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
               </label>
               {slots.length > 1 ? (
                 <PickupTimePicker slots={slots} value={chosenSlot} onChange={setPickupChoice} timeZone={hours?.timezone} disabled={frozen} />
+              ) : null}
+              {quote?.membership ? (
+                <div className="sf-form-label">
+                  <span id="checkout-membership-label">Membership <span className="sf-optional">{quote.membership.planName}</span></span>
+                  {quote.membership.entitled && quote.membership.discount > 0 && !useFreeDrink ? (
+                    <div className="sf-track sf-track-fill" role="group" aria-labelledby="checkout-membership-label">
+                      <button type="button" className="sf-track-item" aria-pressed={useMembership} disabled={frozen} onClick={() => setUseMembership(true)}>Use it</button>
+                      <button type="button" className="sf-track-item" aria-pressed={!useMembership} disabled={frozen} onClick={() => setUseMembership(false)}>Not this order</button>
+                    </div>
+                  ) : null}
+                  <span className="sf-fine">
+                    {useFreeDrink && quote.membership.entitled
+                      ? "A free drink and your membership aren’t combined on one order."
+                      : quote.membership.applied
+                        ? `Takes ${formatMoney(quote.membership.discount, currency)} off ${quote.membership.drinks === 1 ? "1 drink" : `${quote.membership.drinks} drinks`}. ${quote.membership.note}`.trim()
+                        : quote.membership.note || (quote.membership.discount > 0 ? `Would take ${formatMoney(quote.membership.discount, currency)} off this order.` : "")}
+                  </span>
+                </div>
               ) : null}
               {quote && quote.drinkCredits > 0 && quote.drinkCreditValue > 0 ? (
                 <div className="sf-form-label">

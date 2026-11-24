@@ -17,6 +17,7 @@ type CoffeeStoreResult = {
   logoColor?: string | null;
   weeklyHours?: unknown;
   pickupLeadTimeMinutes?: number | null;
+  subscriptionsEnabled?: boolean | null;
 };
 
 type CoffeeStoreContext = {
@@ -52,6 +53,7 @@ export default async function getCoffeeStore(
       logoColor
       weeklyHours
       pickupLeadTimeMinutes
+      subscriptionsEnabled
     `,
   });
   if (!store) return null;
@@ -61,5 +63,9 @@ export default async function getCoffeeStore(
     ? await context.prisma.user.count({ where: { email: { equals: contactEmail, mode: "insensitive" }, roleId: { not: null } } }) > 0
     : false;
   const onlinePayment = await onlinePaymentReady(context.prisma).catch(() => false);
-  return { ...store, onlinePayment, contactEmail: isStaffLogin ? "" : contactEmail, logoIcon: sanitizeStoreLogoSvg(store.logoIcon || ""), logoColor: normalizeStoreLogoColor(store.logoColor) };
+  // Memberships show on the storefront only when the merchant turned them on, a plan is on sale and card billing works.
+  const { subscriptionsEnabled, ...publicStore } = store;
+  const membershipOffered = Boolean(subscriptionsEnabled) && onlinePayment
+    && await (context.prisma as unknown as { subscriptionPlan: { count(args: Record<string, unknown>): Promise<number> } }).subscriptionPlan.count({ where: { status: "active" } }).then((count) => count > 0).catch(() => false);
+  return { ...publicStore, onlinePayment, membershipOffered, contactEmail: isStaffLogin ? "" : contactEmail, logoIcon: sanitizeStoreLogoSvg(store.logoIcon || ""), logoColor: normalizeStoreLogoColor(store.logoColor) };
 }

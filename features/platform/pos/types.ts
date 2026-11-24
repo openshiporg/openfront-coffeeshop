@@ -66,6 +66,23 @@ export type PosRegisterData = PosCatalogPage & {
   storeId: string;
   categories: PosCategory[];
   openShift: RegisterShiftSummary | null;
+  /** The cafe sells memberships or still has members: the ticket offers a member field. */
+  membershipsInUse?: boolean | null;
+};
+
+/** A member found at the counter, with what their plan can still cover right now. */
+export type PosMember = {
+  subscriptionId: string;
+  memberName: string;
+  memberEmail: string;
+  planName: string;
+  status: string;
+  entitled: boolean;
+  summary: string;
+  note: string;
+  remainingToday?: number | null;
+  remainingThisPeriod?: number | null;
+  waitMinutes: number;
 };
 
 export type PosOrderReceipt = {
@@ -81,6 +98,8 @@ export type PosOrderQuote = {
   tax: number;
   tip: number;
   total: number;
+  discount?: number | null;
+  membership?: { planName: string; entitled: boolean; applied: boolean; discount: number; drinks: number; note: string } | null;
   currencyCode: string;
   quoteFingerprint: string;
   lines: Array<{ index: number; unitPrice: number; lineTotal: number }>;
@@ -96,6 +115,8 @@ export type PosSaleRequest = {
   externalCardReference?: string;
   externalCardApproved?: boolean;
   cashTenderedCents?: number;
+  /** The member attached to this ticket; the server applies and counts their plan. */
+  subscriptionId?: string;
   items: Array<{ menuItemId: string; quantity: number; modifierIds: string[]; notes?: string }>;
 };
 export type PosOpenShiftRequest = { registerName: string; openingCashCents: number };

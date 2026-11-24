@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BookOpen, ClipboardList, Clock3, Coffee, CreditCard, Gift, MapPin, ShoppingBag, Store, UserRound, UtensilsCrossed } from "lucide-react";
+import { BadgeCheck, BookOpen, ClipboardList, Clock3, Coffee, CreditCard, Gift, MapPin, ShoppingBag, Store, UserRound, UtensilsCrossed } from "lucide-react";
 import { StorefrontCartLink, StorefrontDock } from "./StorefrontCartLink";
 import { OrderPanel } from "./OrderPanel";
 import { ScrollEdge } from "./ScrollEdge";
@@ -67,7 +67,7 @@ export async function StorefrontShell({
   rail?: boolean;
   /** The phone tab bar; the item page docks its add bar there instead. */
   tabbar?: boolean;
-  active?: "menu" | "orders" | "rewards" | "beans" | "account" | "catering" | "giftcards" | "visit" | "checkout";
+  active?: "menu" | "orders" | "rewards" | "beans" | "account" | "catering" | "giftcards" | "membership" | "visit" | "checkout";
 }) {
   let store = providedStore ?? null;
   if (providedStore === undefined) {
@@ -90,6 +90,8 @@ export async function StorefrontShell({
     { href: "/account#orders", label: "Your orders", icon: <ClipboardList aria-hidden="true" />, current: active === "orders" },
     { href: "/account#rewards", label: "Rewards", icon: <Gift aria-hidden="true" />, current: active === "rewards" },
     ...(beansHref ? [{ href: beansHref, label: "Shop beans", icon: <Store aria-hidden="true" />, current: active === "beans" }] : []),
+    // Only when the cafe sells a membership; a cafe that doesn't never shows the word.
+    ...(store.membershipOffered ? [{ href: "/membership", label: "Membership", icon: <BadgeCheck aria-hidden="true" />, current: active === "membership" }] : []),
     { href: "/catering", label: "Catering", icon: <UtensilsCrossed aria-hidden="true" />, current: active === "catering" },
     { href: "/gift-cards", label: "Gift cards", icon: <CreditCard aria-hidden="true" />, current: active === "giftcards" },
     { href: "/#visit", label: "Hours & location", icon: <MapPin aria-hidden="true" />, current: active === "visit" },
@@ -106,6 +108,7 @@ export async function StorefrontShell({
           <Link href="/account#rewards" aria-current={current("rewards")}><Gift aria-hidden="true" />Rewards</Link>
           <Link href="/account#orders" aria-current={current("orders")}><ClipboardList aria-hidden="true" />Your orders</Link>
           {beansHref ? <Link href={beansHref} aria-current={current("beans")}><Store aria-hidden="true" />Shop</Link> : null}
+          {store.membershipOffered ? <Link href="/membership" aria-current={current("membership")}><BadgeCheck aria-hidden="true" />Membership</Link> : null}
           <Link href="/catering" aria-current={current("catering")}><UtensilsCrossed aria-hidden="true" />Catering</Link>
           <Link href="/gift-cards" aria-current={current("giftcards")}><CreditCard aria-hidden="true" />Gift cards</Link>
           <Link href="/#visit" aria-current={current("visit")}><Coffee aria-hidden="true" />Our café</Link>
@@ -137,6 +140,7 @@ export async function StorefrontShell({
             <nav aria-label="Footer">
               <Link href="/#menu">Menu</Link>
               <Link href="/#visit">Hours & location</Link>
+              {store.membershipOffered ? <Link href="/membership">Membership</Link> : null}
               <Link href="/catering">Catering</Link>
               <Link href="/gift-cards">Gift cards</Link>
               <Link href="/account">Your account</Link>

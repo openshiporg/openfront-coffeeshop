@@ -61,6 +61,13 @@ export type VerifiedPaymentWebhook = {
   orderId?: string | null;
   /** Set when the event is for a gift card purchase rather than an order payment. */
   giftCardId?: string | null;
+  /** Set when the event is about a membership: identifiers only, the reconcile reads Stripe back. */
+  subscription?: {
+    localSubscriptionId: string | null;
+    stripeSubscriptionId: string | null;
+    invoiceId: string | null;
+    refund: { paymentIntentId: string; amountRefunded: number } | null;
+  } | null;
   status: "succeeded" | "failed" | "ignored";
   amount?: number | null;
   currencyCode?: string | null;

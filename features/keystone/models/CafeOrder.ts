@@ -146,6 +146,7 @@ export const CafeOrder = list({
     prepBatchConsumptions: relationship({ ref: "PrepBatchConsumption.order", many: true }),
     loyaltyAccount: relationship({ ref: "LoyaltyAccount.orders" }),
     loyaltyEvents: relationship({ ref: "LoyaltyEvent.order", many: true }),
+    subscriptionRedemptions: relationship({ ref: "SubscriptionRedemption.order", many: true, access: { create: denyAll, update: denyAll } }),
     ...trackingFields,
   },
 });

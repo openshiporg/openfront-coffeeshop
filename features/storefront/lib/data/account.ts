@@ -37,7 +37,8 @@ export async function customerAccountAction(_state: string | null, form: FormDat
     maxAge: 60 * 60 * 24 * 30,
   });
   revalidatePath("/account");
-  redirect("/account");
+  // The membership page signs people in to join; every other sign-in lands on the account.
+  redirect(form.get("next") === "/membership" ? "/membership" : "/account");
 }
 
 export async function customerSignOut() {

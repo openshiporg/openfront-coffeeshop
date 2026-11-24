@@ -68,6 +68,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
 const SUBSCRIPTION_STATUS: Record<string, { label: string; tone: StatusTone }> = {
   trialing: { label: "Trialing", tone: "blue" },
   active: { label: "Active", tone: "green" },
+  past_due: { label: "Payment failed", tone: "amber" },
   paused: { label: "Paused", tone: "amber" },
   cancelled: { label: "Cancelled", tone: "zinc" },
 };

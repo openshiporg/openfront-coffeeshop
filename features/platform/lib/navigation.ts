@@ -30,7 +30,7 @@ export const platformNavItems: PlatformNavItem[] = [
   { title: "Gift Cards", href: "/platform/gift-cards", color: "red", description: "Gift cards sold online, balances, and refunds.", icon: CreditCard, group: "standalone" },
   { title: "Rewards", href: "/platform/loyalty", color: "pink", description: "Loyalty accounts, points, and drink credits.", icon: Gift, group: "standalone" },
   { title: "Catering", href: "/platform/catering", color: "violet", description: "Catering inquiries, quotes, and events.", icon: UtensilsCrossed, group: "standalone" },
-  { title: "Subscriptions", href: "/platform/subscriptions", color: "sky", description: "Subscription plans and their status.", icon: Repeat, group: "standalone" },
+  { title: "Subscriptions", href: "/platform/subscriptions", color: "sky", description: "Membership plans, members and their billing.", icon: Repeat, group: "standalone" },
   { title: "KDS", href: "/platform/kds", color: "orange", description: "Display system for preparing orders.", icon: Monitor, group: "standalone" },
   { title: "Store Settings", href: "/platform/store-settings", color: "slate", description: "Configure store details, hours, and branding.", icon: Settings2, group: "standalone" },
 ];

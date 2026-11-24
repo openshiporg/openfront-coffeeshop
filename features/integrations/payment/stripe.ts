@@ -40,13 +40,15 @@ function secretKey() {
   return secret;
 }
 
-async function stripeRequest(path: string, body?: URLSearchParams, idempotencyKey?: string | null) {
+/** `apiVersion` pins the response shape for callers that read version-dependent fields (subscriptions, invoices). */
+export async function stripeRequest(path: string, body?: URLSearchParams, idempotencyKey?: string | null, apiVersion?: string) {
   const response = await fetch(`${STRIPE_API}${path}`, {
     method: body ? "POST" : "GET",
     headers: {
       Authorization: `Bearer ${secretKey()}`,
       ...(body ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
       ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      ...(apiVersion ? { "Stripe-Version": apiVersion } : {}),
     },
     body,
     signal: AbortSignal.timeout(10_000),
@@ -213,6 +215,44 @@ export function classifyStripeEvent(type: string, object: StripeObject = {}): Ve
   return "ignored";
 }
 
+export const SUBSCRIPTION_PURPOSE = "coffee_subscription";
+const asId = (value: unknown) => (typeof value === "string" ? value : value && typeof value === "object" && typeof (value as { id?: unknown }).id === "string" ? (value as { id: string }).id : null);
+
+/**
+ * Names the membership a Stripe event is about, or null when the event is not a membership event.
+ * Only identifiers are taken from the event; the billing reconcile reads the subscription and its
+ * invoice back from Stripe, so event order and payload version do not matter. Invoice events carry the
+ * subscription in `subscription` (older API versions) or `parent.subscription_details` (newer ones).
+ */
+export function subscriptionEventOf(type: string, object: StripeObject): VerifiedPaymentWebhook["subscription"] {
+  const record = object as Record<string, any>;
+  if (type.startsWith("checkout.session.")) {
+    if (record.mode !== "subscription" || record.metadata?.purpose !== SUBSCRIPTION_PURPOSE) return null;
+    return { localSubscriptionId: record.metadata?.subscriptionId || null, stripeSubscriptionId: asId(record.subscription), invoiceId: asId(record.invoice), refund: null };
+  }
+  if (type.startsWith("customer.subscription.")) {
+    if (record.metadata?.purpose !== SUBSCRIPTION_PURPOSE) return null;
+    return { localSubscriptionId: record.metadata?.subscriptionId || null, stripeSubscriptionId: asId(record.id), invoiceId: asId(record.latest_invoice), refund: null };
+  }
+  if (type.startsWith("invoice.")) {
+    const details = record.subscription_details || record.parent?.subscription_details || null;
+    const stripeSubscriptionId = asId(record.subscription) || asId(details?.subscription);
+    if (!stripeSubscriptionId) return null;
+    const metadata = details?.metadata || {};
+    // An invoice for a subscription this app did not create (same Stripe account, another product) is not ours.
+    if (metadata.purpose && metadata.purpose !== SUBSCRIPTION_PURPOSE) return null;
+    return { localSubscriptionId: metadata.subscriptionId || null, stripeSubscriptionId, invoiceId: asId(record.id), refund: null };
+  }
+  if (type === "charge.refunded") {
+    const paymentIntentId = asId(record.payment_intent);
+    const amountRefunded = Number(record.amount_refunded);
+    if (!paymentIntentId || !Number.isSafeInteger(amountRefunded) || amountRefunded < 0) return null;
+    // Resolved against SubscriptionCharge by payment intent; a refund of anything else matches nothing.
+    return { localSubscriptionId: null, stripeSubscriptionId: null, invoiceId: null, refund: { paymentIntentId, amountRefunded } };
+  }
+  return null;
+}
+
 export async function handleWebhookFunction(input: PaymentWebhookInput): Promise<VerifiedPaymentWebhook> {
   verifyStripeSignature(input.rawBody, input.headers["stripe-signature"] || "");
   const event = JSON.parse(input.rawBody) as StripeEvent;
@@ -226,6 +266,7 @@ export async function handleWebhookFunction(input: PaymentWebhookInput): Promise
     eventId,
     eventType,
     providerPaymentId,
+    subscription: subscriptionEventOf(eventType, object),
     paymentId: object.metadata?.paymentId || null,
     giftCardId: object.metadata?.purpose === "gift_card" ? object.metadata?.giftCardId || null : null,
     orderId: object.metadata?.orderId || null,

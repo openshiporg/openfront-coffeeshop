@@ -9,6 +9,7 @@ import type {
   PosCashMovementRequest,
   PosCatalogPage,
   PosCloseShiftRequest,
+  PosMember,
   PosOpenShiftRequest,
   PosOrderQuote,
   PosOrderReceipt,
@@ -29,6 +30,7 @@ const POS_REGISTER_QUERY = `
         modifiers { id name modifierGroup modifierGroupLabel priceAdjustment defaultSelected inStock required minSelections maxSelections }
       }
       openShift { ${SHIFT_FIELDS} }
+      membershipsInUse
     }
   }
 `;
@@ -66,9 +68,10 @@ export async function loadPosCatalogAction(input: { search: string; categoryId: 
 }
 
 const POS_QUOTE_QUERY = `
-  query QuotePosOrder($items: [CafePickupOrderItemInput!]!, $tipCents: Int) {
-    quoteCafeOrder(items: $items, tipCents: $tipCents) {
-      subtotal tax tip total currencyCode quoteFingerprint
+  query QuotePosOrder($items: [CafePickupOrderItemInput!]!, $tipCents: Int, $subscriptionId: ID) {
+    quoteCafeOrder(items: $items, tipCents: $tipCents, subscriptionId: $subscriptionId) {
+      subtotal tax tip total discount currencyCode quoteFingerprint
+      membership { planName entitled applied discount drinks note }
       lines { index unitPrice lineTotal }
     }
   }
@@ -86,6 +89,7 @@ const CREATE_POS_ORDER_MUTATION = `
     $externalCardReference: String
     $externalCardApproved: Boolean
     $cashTenderedCents: Int
+    $subscriptionId: ID
     $items: [CafePickupOrderItemInput!]!
   ) {
     createCafePickupOrder(
@@ -102,6 +106,7 @@ const CREATE_POS_ORDER_MUTATION = `
       externalCardReference: $externalCardReference
       externalCardApproved: $externalCardApproved
       cashTenderedCents: $cashTenderedCents
+      subscriptionId: $subscriptionId
       items: $items
     ) {
       id orderNumber status handoffCode total
@@ -113,9 +118,19 @@ function lineInput(item: { menuItemId: string; quantity: number; modifierIds: st
   return { menuItemId: item.menuItemId, quantity: item.quantity, modifierIds: item.modifierIds, specialInstructions: item.notes || undefined };
 }
 
-export async function quotePosOrderAction(items: PosCartItem[], tipCents: number) {
+export async function quotePosOrderAction(items: PosCartItem[], tipCents: number, subscriptionId?: string | null) {
   if (!items.length) return { success: true as const, data: { quoteCafeOrder: null } };
-  return keystoneClient<{ quoteCafeOrder: PosOrderQuote }>(POS_QUOTE_QUERY, { tipCents, items: items.map(lineInput) }, { cache: "no-store" });
+  return keystoneClient<{ quoteCafeOrder: PosOrderQuote }>(POS_QUOTE_QUERY, { tipCents, subscriptionId: subscriptionId || null, items: items.map(lineInput) }, { cache: "no-store" });
+}
+
+/** Members matching a name, email or member code. Null when the search itself failed. */
+export async function lookupPosMembersAction(search: string): Promise<PosMember[] | null> {
+  const response = await keystoneClient<{ lookupCafeSubscribers: PosMember[] }>(`
+    query PosMembers($search: String!) {
+      lookupCafeSubscribers(search: $search) { subscriptionId memberName memberEmail planName status entitled summary note remainingToday remainingThisPeriod waitMinutes }
+    }
+  `, { search: search.slice(0, 120) }, { cache: "no-store" });
+  return response.success ? response.data.lookupCafeSubscribers : null;
 }
 
 export async function createPosOrderAction(input: PosSaleRequest & { idempotencyKey: string }) {
@@ -131,6 +146,7 @@ export async function createPosOrderAction(input: PosSaleRequest & { idempotency
     externalCardReference: input.paymentMethod === "manual_card" ? input.externalCardReference : undefined,
     externalCardApproved: input.paymentMethod === "manual_card" ? input.externalCardApproved === true : undefined,
     cashTenderedCents: input.paymentMethod === "cash" && typeof input.cashTenderedCents === "number" ? input.cashTenderedCents : undefined,
+    subscriptionId: input.subscriptionId || undefined,
     items: input.items.map(lineInput),
   });
 

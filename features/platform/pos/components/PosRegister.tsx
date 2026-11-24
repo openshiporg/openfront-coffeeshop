@@ -25,12 +25,14 @@ import {
   quotePosOrderAction,
   recordRegisterCashMovementAction,
 } from "../actions/create-pos-order";
+import { PosMemberField } from "./PosMemberField";
 import { readPendingPosCommand, releasePendingPosCommand, retainPendingPosCommand } from "../lib/commandRecovery";
 import { formatMoney, parseMoneyInput, type MoneyParse } from "../lib/money";
 import type {
   PosCartItem,
   PosCatalogPage,
   PosCommand,
+  PosMember,
   PosMenuItem,
   PosMenuModifier,
   PosOrderQuote,
@@ -212,6 +214,8 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
   const [cart, setCart] = React.useState<PosCartItem[]>([]);
   const [customizing, setCustomizing] = React.useState<PosMenuItem | null>(null);
   const [customerName, setCustomerName] = React.useState("Counter guest");
+  // A member attached to the ticket: the server prices it with their plan and counts the drinks.
+  const [member, setMember] = React.useState<PosMember | null>(null);
   const [notes, setNotes] = React.useState("");
   const [tipInput, setTipInput] = React.useState("0.00");
   const [paymentMethod, setPaymentMethod] = React.useState<PosPaymentMethod>("cash");
@@ -258,7 +262,7 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
 
   const tipParse = parseMoneyInput(tipInput);
   const tipCents = tipParse.kind === "valid" ? tipParse.cents : tipParse.kind === "empty" ? 0 : null;
-  const quoteSignature = JSON.stringify([cart.map((line) => [line.menuItemId, line.quantity, line.modifierIds]), tipCents]);
+  const quoteSignature = JSON.stringify([cart.map((line) => [line.menuItemId, line.quantity, line.modifierIds]), tipCents, member?.subscriptionId || null]);
   const quote = quoteState.status === "ready" && quoteState.signature === quoteSignature ? quoteState.quote : null;
   const ticketLocked = inFlight || pending !== null;
   const writesBlocked = storageBlocked || inFlight || pending !== null;
@@ -273,7 +277,7 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
     const signature = quoteSignature;
     const timer = window.setTimeout(async () => {
       try {
-        const response = await quotePosOrderAction(cart, tipCents);
+        const response = await quotePosOrderAction(cart, tipCents, member?.subscriptionId);
         if (!active) return;
         if (response.success && response.data.quoteCafeOrder) setQuoteState({ status: "ready", quote: response.data.quoteCafeOrder, signature });
         else setQuoteState({ status: "error" });
@@ -398,7 +402,7 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
         let changed = false;
         if (command.kind === "sale") {
           try {
-            const requote = await quotePosOrderAction(command.cart, command.request.tipCents);
+            const requote = await quotePosOrderAction(command.cart, command.request.tipCents, command.request.subscriptionId);
             changed = requote.success && !!requote.data.quoteCafeOrder && requote.data.quoteCafeOrder.quoteFingerprint !== command.request.quoteFingerprint;
           } catch {
             changed = false;
@@ -421,6 +425,7 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
         setNotes("");
         setTipInput("0.00");
         setCustomerName("Counter guest");
+        setMember(null);
         setCardReference("");
         setCashTendered("");
         setApprovedFingerprint(null);
@@ -482,6 +487,7 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
         quoteFingerprint: quote.quoteFingerprint,
         ...(isCard ? { externalCardReference: cardReference.trim(), externalCardApproved: true } : {}),
         ...(takesCash && tenderedCents !== null ? { cashTenderedCents: tenderedCents } : {}),
+        ...(member ? { subscriptionId: member.subscriptionId } : {}),
         items: cart.map((line) => ({ menuItemId: line.menuItemId, quantity: line.quantity, modifierIds: line.modifierIds, notes: line.notes })),
       },
     });
@@ -791,6 +797,19 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
                     <Input id="pos-tip" className={cn(fieldClass, "tabular-nums")} value={tipInput} inputMode="decimal" disabled={ticketLocked} aria-invalid={tipParse.kind === "invalid"} aria-describedby="pos-tip-error" onChange={(event) => setTipInput(event.target.value)} />
                   </div>
                   <p id="pos-tip-error" className="col-span-2 text-sm text-destructive empty:hidden">{moneyError(tipParse)}</p>
+                  {initial.membershipsInUse ? (
+                    <div className="col-span-2">
+                      <PosMemberField
+                        member={member}
+                        disabled={ticketLocked}
+                        onChange={(next) => {
+                          setMember(next);
+                          if (next && customerName.trim() === "Counter guest") setCustomerName(next.memberName);
+                          if (!next && member && customerName.trim() === member.memberName) setCustomerName("Counter guest");
+                        }}
+                      />
+                    </div>
+                  ) : null}
                   <details className="group col-span-2" open={notes.length > 0 || undefined}>
                     <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
                       <Plus className="size-3.5 transition-transform duration-150 group-open:rotate-45" aria-hidden />Ticket notes{notes ? <span className="truncate font-normal">· {notes}</span> : null}
@@ -858,10 +877,16 @@ export function PosRegister({ initial }: { initial: PosRegisterData }) {
 
                 <dl className="space-y-1 border-t pt-3 text-sm tabular-nums">
                   <div className="flex justify-between text-muted-foreground"><dt>Subtotal</dt><dd>{quote ? formatMoney(quote.subtotal, quote.currencyCode) : "—"}</dd></div>
+                  {quote && quote.discount ? (
+                    <div className="flex justify-between text-muted-foreground"><dt>Membership{quote.membership ? ` · ${quote.membership.planName}` : ""}</dt><dd>−{formatMoney(quote.discount, quote.currencyCode)}</dd></div>
+                  ) : null}
                   <div className="flex justify-between text-muted-foreground"><dt>Tax</dt><dd>{quote ? formatMoney(quote.tax, quote.currencyCode) : "—"}</dd></div>
                   <div className="flex justify-between text-muted-foreground"><dt>Tip</dt><dd>{quote ? formatMoney(quote.tip, quote.currencyCode) : "—"}</dd></div>
                   <div className="flex justify-between pt-1 text-xl font-semibold tracking-tight"><dt>Total</dt><dd>{quote ? formatMoney(quote.total, quote.currencyCode) : "—"}</dd></div>
                 </dl>
+                {member && quote?.membership && (quote.membership.note || !quote.membership.applied) ? (
+                  <p className="text-sm text-amber-700 dark:text-amber-400">{quote.membership.note || "The plan doesn't cover anything on this ticket."}</p>
+                ) : null}
                 <div aria-live="polite" className="text-sm text-muted-foreground empty:hidden">
                   {quoteState.status === "pricing" && "Pricing…"}
                   {quoteState.status === "error" && (

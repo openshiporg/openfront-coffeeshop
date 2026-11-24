@@ -2,6 +2,9 @@ import { CoffeeCommandReceipt } from './CoffeeCommandReceipt';
 import { WasteLog } from './WasteLog';
 import { CateringOrder } from './CateringOrder';
 import { Subscription } from './Subscription';
+import { SubscriptionPlan } from './SubscriptionPlan';
+import { SubscriptionCharge } from './SubscriptionCharge';
+import { SubscriptionRedemption } from './SubscriptionRedemption';
 import { PosOrder } from './PosOrder';
 import { RegisterShift } from './RegisterShift';
 import { CashMovement } from './CashMovement';
@@ -70,6 +73,9 @@ export const models = hiddenWithoutReadAccess({
   WasteLog,
   CateringOrder,
   Subscription,
+  SubscriptionPlan,
+  SubscriptionCharge,
+  SubscriptionRedemption,
   PosOrder,
   RegisterShift,
   CashMovement,

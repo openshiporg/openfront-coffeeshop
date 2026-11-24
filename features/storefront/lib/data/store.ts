@@ -17,6 +17,8 @@ export type CoffeeStorefrontStore = {
   weeklyHours?: unknown;
   pickupLeadTimeMinutes?: number | null;
   onlinePayment?: boolean | null;
+  /** The cafe sells a membership: show its page and links. False or absent means show nothing about it. */
+  membershipOffered?: boolean | null;
 };
 
 const STORE_QUERY = `
@@ -37,6 +39,7 @@ const STORE_QUERY = `
       weeklyHours
       pickupLeadTimeMinutes
       onlinePayment
+      membershipOffered
     }
   }
 `;
