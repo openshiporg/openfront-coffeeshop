@@ -52,7 +52,7 @@ All three are the same shape: a recurring price, a percentage off eligible drink
 
 Source work only so far. Migration generation, typecheck, build, deploy and the live run wait for the heavy-job hold (disk under 10 GiB, swap full on 2026-11-24; still 9 GiB and swap 23 of 24 GB on 2026-11-26).
 
-Checked without a build (2026-11-26): all 58 changed TypeScript files parse; every local import names a real export; the repo's 145 unit tests pass (`tsx --test`, 1 unrelated upstream TODO), including the 20 membership policy and Stripe view tests. Not checked: types (`tsc`), the generated Keystone/Prisma schema, anything against a database or Stripe.
+Checked without a build (2026-11-26): all 59 changed TypeScript files parse; every local import names a real export; the repo's 145 unit tests pass (`tsx --test`, 1 unrelated upstream TODO), including the 20 membership policy and Stripe view tests. Not checked: types (`tsc`), the generated Keystone/Prisma schema, anything against a database or Stripe.
 
 Fixed on review (2026-11-26): the Operations snapshot and the rewards account page listed every `Subscription` row, so a checkout that was never paid showed there as a subscription. Both now leave out `incomplete` and `expired`, like the Subscriptions page.
 
