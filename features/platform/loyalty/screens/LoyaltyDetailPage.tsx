@@ -36,7 +36,7 @@ const DETAIL_QUERY = `
         createdBy { id name }
       }
     }
-    subscriptions(where: { loyaltyAccount: { id: { equals: $id } } }, orderBy: [{ createdAt: desc }], take: 50) {
+    subscriptions(where: { loyaltyAccount: { id: { equals: $id } }, status: { notIn: ["incomplete", "expired"] } }, orderBy: [{ createdAt: desc }], take: 50) {
       id subscriptionNumber planName status billingInterval priceCents renewsAt
     }
   }
