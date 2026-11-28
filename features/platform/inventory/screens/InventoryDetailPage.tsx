@@ -159,7 +159,7 @@ export async function InventoryDetailPage({ id, movementPage }: { id: string; mo
                   <li key={movement.id} className="flex flex-col gap-1 p-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 space-y-0.5">
                       <p className="text-sm font-medium">{MOVEMENT_TYPE_LABELS[movement.type || ""] || movement.type || "Movement"}{movement.reason ? <span className="font-normal text-muted-foreground"> · {movement.reason}</span> : null}</p>
-                      {movement.notes ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{movement.notes}</p> : null}
+                      {movement.notes && !movement.notes.startsWith("Reviewed recipe/modifier allocation") ? <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{movement.notes}</p> : null}
                       <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
                         <span>{formatStoreDateTime(movement.createdAt, storeTimezone)}</span>
                         {movement.createdBy?.name ? <span>{movement.createdBy.name}</span> : null}

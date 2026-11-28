@@ -116,7 +116,7 @@ export async function consumeCafeInventoryRequirements(tx: ConsumptionClient, in
       const lots = await consumeActiveInventoryLots(tx, requirement.inventoryItemId, requirement.quantity, { openingStock: Number(item.currentStock) });
       await tx.inventoryItem.update({ where: { id: requirement.inventoryItemId }, data: { currentStock: { decrement: requirement.quantity } } });
       const allocations = [...lots.allocations, ...(lots.untrackedQuantity > 1e-8 ? [{ inventoryLotId: null, quantity: lots.untrackedQuantity }] : [])];
-      for (const allocation of allocations) await tx.stockMovement.create({ data: { idempotencyKey: `order:${input.orderId}:${requirement.inventoryItemId}:${allocation.inventoryLotId || "unlotted"}`, inventoryItemId: requirement.inventoryItemId, inventoryLotId: allocation.inventoryLotId, storeId: input.storeId, orderId: input.orderId, type: "sale", quantity: -allocation.quantity, reason: input.reason, notes: "Reviewed recipe/modifier allocation; no inferred historical lot assignments", createdById: input.createdById || null } });
+      for (const allocation of allocations) await tx.stockMovement.create({ data: { idempotencyKey: `order:${input.orderId}:${requirement.inventoryItemId}:${allocation.inventoryLotId || "unlotted"}`, inventoryItemId: requirement.inventoryItemId, inventoryLotId: allocation.inventoryLotId, storeId: input.storeId, orderId: input.orderId, type: "sale", quantity: -allocation.quantity, reason: input.reason, createdById: input.createdById || null } });
     }
   }
 }

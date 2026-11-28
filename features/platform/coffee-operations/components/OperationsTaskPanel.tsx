@@ -189,6 +189,7 @@ function OptionPicker(props: {
   const runSearch = () => go({ [props.searchParam]: search.trim() || null, [props.cursorParam]: null });
   const describe = props.describe || ((option: OperationsOption) => option.name);
   const cursor = props.urlState[props.cursorParam];
+  const needsSearch = Boolean(currentSearch || cursor || props.page.hasMore);
   return (
     <div className="grid min-w-0 gap-1.5 sm:col-span-2">
       <Label htmlFor={props.id}>{props.label}</Label>
@@ -211,8 +212,8 @@ function OptionPicker(props: {
             ]}
           />
         </div>
-        {/* Server search narrows the choices; Enter runs it. */}
-        <div className="relative min-w-0 sm:w-52 sm:shrink-0">
+        {/* Server search narrows the choices; Enter runs it. Shown only when the list above doesn't hold every choice. */}
+        {needsSearch ? <div className="relative min-w-0 sm:w-52 sm:shrink-0">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Label htmlFor={`${props.id}-search`} className="sr-only">Find {props.noun}</Label>
           <Input
@@ -226,7 +227,7 @@ function OptionPicker(props: {
             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); runSearch(); } }}
             className={`${fieldClass} min-w-0 pl-8`}
           />
-        </div>
+        </div> : null}
       </div>
       {props.page.loadError || !options.length || cursor || props.page.hasMore ? (
         <div aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -297,6 +298,8 @@ export function OperationsTaskPanel({ data, urlState }: { data: CoffeeOperations
   const tz = data.storeTimezone;
   const timesAvailable = typeof tz === "string" && validCoffeeTimezone(tz) && typeof deviceTimeZone === "string" && validCoffeeTimezone(deviceTimeZone);
   const resolveLocal = (value: string) => resolveStaffShiftLocalDateTime(value, tz, deviceTimeZone);
+  // Times are typed on this device's clock. Say so only when that differs from the store's; the hint under each field shows the store time either way.
+  const deviceTimeNote = deviceTimeZone && deviceTimeZone !== tz ? " (this device’s time)" : "";
   const setError = (kind: FormKind, message: string | null) => setErrors((current) => ({ ...current, [kind]: message }));
   const setStatus = (kind: FormKind, message: string | null) => setStatuses((current) => ({ ...current, [kind]: message }));
 
@@ -554,7 +557,7 @@ export function OperationsTaskPanel({ data, urlState }: { data: CoffeeOperations
                 <Field id="prep-quantity" label={`Quantity made${prep.recipe?.unit ? ` (${prep.recipe.unit})` : ""}`}>
                   <Input id="prep-quantity" className={fieldClass} inputMode="decimal" value={prep.quantity} onChange={(event) => setPrep({ quantity: event.currentTarget.value })} required />
                 </Field>
-                <Field id="prep-expires" label="Use by (this device’s time)" hint={prep.expiresLocal ? localTimeMessage("Use by", prepExpiry) : "Optional"}>
+                <Field id="prep-expires" label={`Use by${deviceTimeNote}`} hint={prep.expiresLocal ? localTimeMessage("Use by", prepExpiry) : "Optional"}>
                   <PlatformDateTimeInput id="prep-expires" value={prep.expiresLocal} disabled={!timesAvailable} onChange={(next) => setPrep({ expiresLocal: next })} aria-describedby="prep-expires-hint" />
                 </Field>
                 <div className="sm:col-span-2">
@@ -736,10 +739,10 @@ export function OperationsTaskPanel({ data, urlState }: { data: CoffeeOperations
                 <Field id="shift-notes" label="Notes">
                   <Input id="shift-notes" className={fieldClass} maxLength={500} value={shift.notes} onChange={(event) => setShift({ notes: event.currentTarget.value })} />
                 </Field>
-                <Field id="shift-start" label="Starts (this device’s time)" hint={localTimeMessage("Start", shiftStart)}>
+                <Field id="shift-start" label={`Starts${deviceTimeNote}`} hint={localTimeMessage("Start", shiftStart)}>
                   <PlatformDateTimeInput id="shift-start" value={shift.startsLocal} disabled={!timesAvailable} onChange={(next) => setShift({ startsLocal: next })} aria-describedby="shift-start-hint" />
                 </Field>
-                <Field id="shift-end" label="Ends (this device’s time)" hint={localTimeMessage("End", shiftEnd)}>
+                <Field id="shift-end" label={`Ends${deviceTimeNote}`} hint={localTimeMessage("End", shiftEnd)}>
                   <PlatformDateTimeInput id="shift-end" value={shift.endsLocal} disabled={!timesAvailable} onChange={(next) => setShift({ endsLocal: next })} aria-describedby="shift-end-hint" />
                 </Field>
                 <FormMessage error={errors.shift ?? null} status={statuses.shift ?? null} />
@@ -769,7 +772,7 @@ export function OperationsTaskPanel({ data, urlState }: { data: CoffeeOperations
                 <dt className="text-muted-foreground">Subtotal</dt><dd className="tabular-nums">{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((receiving.subtotalCents ?? 0) / 100)}</dd>
               </dl>
             ) : null}
-            <Field id="receive-expiry" label="Expiry printed on the delivery (this device’s time)" hint={receiveExpiry ? localTimeMessage("Expiry", receiveExpiryResolution) : "Optional"}>
+            <Field id="receive-expiry" label={`Expiry printed on the delivery${deviceTimeNote}`} hint={receiveExpiry ? localTimeMessage("Expiry", receiveExpiryResolution) : "Optional"}>
               <PlatformDateTimeInput id="receive-expiry" value={receiveExpiry} disabled={!timesAvailable} onChange={setReceiveExpiry} aria-describedby="receive-expiry-hint" />
             </Field>
             <div className="flex items-start gap-2">
