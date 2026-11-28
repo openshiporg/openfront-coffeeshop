@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   SUBSCRIPTION_RENEWAL_GRACE_MS,
   describeSubscriptionTerms,
+  isOwnWebhookUrl,
   normalizeMemberCode,
   readSubscriptionTerms,
   storeDayKey,
@@ -130,4 +131,14 @@ test("Stripe statuses map to ours; member codes normalise", () => {
   assert.equal(subscriptionStatusFromStripe("incomplete"), "incomplete");
   assert.equal(normalizeMemberCode("k7m2 9qxd"), "K7M2-9QXD");
   assert.equal(normalizeMemberCode("K7M2-9QX1"), "");
+});
+
+test("the webhook check accepts only this site's own Stripe endpoint", () => {
+  const site = "https://coffee.example.com";
+  assert.equal(isOwnWebhookUrl("https://coffee.example.com/api/payment-webhooks/pp_stripe_stripe", site), true);
+  assert.equal(isOwnWebhookUrl("https://coffee.example.com/api/payment-providers/pp_stripe_stripe/webhook", site), true);
+  // Another site on the same Stripe account, with the same path.
+  assert.equal(isOwnWebhookUrl("https://other.example.com/api/payment-webhooks/pp_stripe_stripe", site), false);
+  assert.equal(isOwnWebhookUrl("https://coffee.example.com/api/other", site), false);
+  assert.equal(isOwnWebhookUrl("not a url", site), false);
 });

@@ -263,3 +263,14 @@ export function normalizeMemberCode(value: string) {
   const raw = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   return raw.length === 8 && [...raw].every((char) => MEMBER_CODE_ALPHABET.includes(char)) ? `${raw.slice(0, 4)}-${raw.slice(4)}` : "";
 }
+
+/** This site's own Stripe webhook address, on either path the app answers. Other sites share the Stripe account, so the host must match. */
+export function isOwnWebhookUrl(url: string, siteOrigin: string) {
+  try {
+    const endpoint = new URL(url);
+    if (endpoint.host !== new URL(siteOrigin).host) return false;
+    return /^\/api\/(payment-webhooks\/(stripe|pp_stripe_stripe)|payment-providers\/(stripe|pp_stripe_stripe)\/webhook)\/?$/.test(endpoint.pathname);
+  } catch {
+    return false;
+  }
+}

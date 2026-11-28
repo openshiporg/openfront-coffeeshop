@@ -75,7 +75,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         lookupCafeGiftCard(code: String!): CafeGiftCardView!
         getCafeMembershipPlans: CafeMembershipOffer!
         getCafeMembership: CafeMembership
-        getCafeSubscriptionProgram(checkWebhook: Boolean): CafeSubscriptionProgram!
+        getCafeSubscriptionProgram(checkWebhook: Boolean, siteOrigin: String): CafeSubscriptionProgram!
         lookupCafeSubscribers(search: String!): [CafeSubscriberMatch!]!
         getCafeOrder(orderId: ID!, secretKey: String): CafeOrderProjection
         getCafeLoyaltyAccount(email: String!, orderId: ID, secretKey: String): CafeLoyaltyProjection

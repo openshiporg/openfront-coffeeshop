@@ -3914,6 +3914,15 @@ function normalizeMemberCode(value) {
   const raw = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   return raw.length === 8 && [...raw].every((char) => MEMBER_CODE_ALPHABET.includes(char)) ? `${raw.slice(0, 4)}-${raw.slice(4)}` : "";
 }
+function isOwnWebhookUrl(url, siteOrigin) {
+  try {
+    const endpoint2 = new URL(url);
+    if (endpoint2.host !== new URL(siteOrigin).host) return false;
+    return /^\/api\/(payment-webhooks\/(stripe|pp_stripe_stripe)|payment-providers\/(stripe|pp_stripe_stripe)\/webhook)\/?$/.test(endpoint2.pathname);
+  } catch {
+    return false;
+  }
+}
 var SUBSCRIPTION_INTERVALS, SUBSCRIPTION_ITEM_SCOPES, SUBSCRIPTION_EXTRAS_POLICIES, LIVE_SUBSCRIPTION_STATUSES, SUBSCRIPTION_RENEWAL_GRACE_MS, SUBSCRIPTION_PRICE_LIMITS, MAX_ELIGIBLE_ITEMS, MAX_UNITS_PER_ORDER, wholeOrNull, toDate, perInterval, drinks, MEMBER_CODE_ALPHABET;
 var init_subscriptionPolicy = __esm({
   "features/keystone/mutations/subscriptionPolicy.ts"() {
@@ -4906,7 +4915,7 @@ async function consumeCafeInventoryRequirements(tx, input) {
       const lots = await consumeActiveInventoryLots(tx, requirement.inventoryItemId, requirement.quantity, { openingStock: Number(item.currentStock) });
       await tx.inventoryItem.update({ where: { id: requirement.inventoryItemId }, data: { currentStock: { decrement: requirement.quantity } } });
       const allocations = [...lots.allocations, ...lots.untrackedQuantity > 1e-8 ? [{ inventoryLotId: null, quantity: lots.untrackedQuantity }] : []];
-      for (const allocation of allocations) await tx.stockMovement.create({ data: { idempotencyKey: `order:${input.orderId}:${requirement.inventoryItemId}:${allocation.inventoryLotId || "unlotted"}`, inventoryItemId: requirement.inventoryItemId, inventoryLotId: allocation.inventoryLotId, storeId: input.storeId, orderId: input.orderId, type: "sale", quantity: -allocation.quantity, reason: input.reason, notes: "Reviewed recipe/modifier allocation; no inferred historical lot assignments", createdById: input.createdById || null } });
+      for (const allocation of allocations) await tx.stockMovement.create({ data: { idempotencyKey: `order:${input.orderId}:${requirement.inventoryItemId}:${allocation.inventoryLotId || "unlotted"}`, inventoryItemId: requirement.inventoryItemId, inventoryLotId: allocation.inventoryLotId, storeId: input.storeId, orderId: input.orderId, type: "sale", quantity: -allocation.quantity, reason: input.reason, createdById: input.createdById || null } });
     }
   }
 }
@@ -5566,7 +5575,7 @@ async function changeRenewal(prisma, row, action, key) {
   }
   await reconcileCafeSubscription(prisma, { subscriptionId: row.id });
 }
-async function programView(prisma, checkWebhook) {
+async function programView(prisma, checkWebhook, siteOrigin) {
   const store = await primaryStore(prisma);
   const [billingReady, plansOnSale, planCount, liveMembers, pastDueMembers] = await Promise.all([
     onlinePaymentReady(prisma),
@@ -5580,10 +5589,10 @@ async function programView(prisma, checkWebhook) {
   if (!plansOnSale) blockers.push(planCount ? "No plan is on sale. Put a plan on sale first." : "There is no plan yet. Create a plan and put it on sale first.");
   let webhook = "not_checked";
   let missingEvents = [];
-  if (checkWebhook && billingReady) {
+  if (checkWebhook && billingReady && siteOrigin) {
     try {
       const stripe = await stripeBilling();
-      const endpoints = (await stripe.listStripeWebhookEndpoints()).filter((endpoint2) => endpoint2.status === "enabled" && /\/api\/payment-webhooks\/(stripe|pp_stripe_stripe)\/?$/.test(endpoint2.url));
+      const endpoints = (await stripe.listStripeWebhookEndpoints()).filter((endpoint2) => endpoint2.status === "enabled" && isOwnWebhookUrl(endpoint2.url, siteOrigin));
       if (!endpoints.length) webhook = "not_found";
       else {
         const heard = new Set(endpoints.flatMap((endpoint2) => endpoint2.events));
@@ -5598,7 +5607,7 @@ async function programView(prisma, checkWebhook) {
 }
 async function getCafeSubscriptionProgram(_root, args, context) {
   if (!permissions.canReadLoyalty({ session: context.session })) throw new Error("Not authorized to read subscriptions");
-  return programView(context.sudo().prisma, Boolean(args.checkWebhook));
+  return programView(context.sudo().prisma, Boolean(args.checkWebhook), args.siteOrigin);
 }
 async function setCafeSubscriptionsEnabled(_root, args, context) {
   if (!permissions.canManageSettings({ session: context.session })) throw new Error("Only someone who manages store settings can turn subscriptions on or off");
@@ -11981,7 +11990,7 @@ function extendGraphqlSchema(baseSchema) {
         lookupCafeGiftCard(code: String!): CafeGiftCardView!
         getCafeMembershipPlans: CafeMembershipOffer!
         getCafeMembership: CafeMembership
-        getCafeSubscriptionProgram(checkWebhook: Boolean): CafeSubscriptionProgram!
+        getCafeSubscriptionProgram(checkWebhook: Boolean, siteOrigin: String): CafeSubscriptionProgram!
         lookupCafeSubscribers(search: String!): [CafeSubscriberMatch!]!
         getCafeOrder(orderId: ID!, secretKey: String): CafeOrderProjection
         getCafeLoyaltyAccount(email: String!, orderId: ID, secretKey: String): CafeLoyaltyProjection

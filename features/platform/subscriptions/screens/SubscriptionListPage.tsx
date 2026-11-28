@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PageContainer } from "@/features/dashboard/components/PageContainer";
+import { getBaseUrl } from "@/features/dashboard/lib/getBaseUrl";
 import { keystoneClient } from "@/features/dashboard/lib/keystoneClient";
 import { describeSubscriptionTerms, readSubscriptionTerms } from "@/features/keystone/mutations/subscriptionPolicy";
 import { loadRoleFlags } from "@/features/platform/catering/lib/store-context";
@@ -36,8 +37,8 @@ import {
 } from "../lib/subscriptions";
 
 const PROGRAM_QUERY = `
-  query PlatformSubscriptionProgram($checkWebhook: Boolean) {
-    getCafeSubscriptionProgram(checkWebhook: $checkWebhook) { enabled billingReady plansOnSale planCount liveMembers pastDueMembers canEnable blockers webhook missingEvents currencyCode timezone }
+  query PlatformSubscriptionProgram($checkWebhook: Boolean, $siteOrigin: String) {
+    getCafeSubscriptionProgram(checkWebhook: $checkWebhook, siteOrigin: $siteOrigin) { enabled billingReady plansOnSale planCount liveMembers pastDueMembers canEnable blockers webhook missingEvents currencyCode timezone }
     authenticatedItem { ... on User { role { canManageSettings } } }
   }
 `;
@@ -268,8 +269,10 @@ async function PlansView({ program, canManage }: { program: ProgramState; canMan
 }
 
 export async function SubscriptionListPage({ view, search, status, page }: { view: SubscriptionView; search: string; status: SubscriptionFilter; page: number }) {
+  // The webhook check looks for this site's own endpoint in Stripe, so it needs to know where the site is.
+  const siteOrigin = view === "plans" ? await getBaseUrl() : "";
   const [programResponse, role] = await Promise.all([
-    keystoneClient<{ getCafeSubscriptionProgram: ProgramState; authenticatedItem: { role?: { canManageSettings?: boolean | null } | null } | null }>(PROGRAM_QUERY, { checkWebhook: view === "plans" }, { cache: "no-store" }),
+    keystoneClient<{ getCafeSubscriptionProgram: ProgramState; authenticatedItem: { role?: { canManageSettings?: boolean | null } | null } | null }>(PROGRAM_QUERY, { checkWebhook: view === "plans", siteOrigin: siteOrigin || null }, { cache: "no-store" }),
     loadRoleFlags(),
   ]);
   const program = programResponse.success ? programResponse.data.getCafeSubscriptionProgram : null;

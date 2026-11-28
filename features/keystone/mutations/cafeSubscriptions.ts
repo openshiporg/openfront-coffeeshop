@@ -31,8 +31,7 @@ import {
   subscriptionPlanErrors,
   subscriptionStatusFromStripe,
   termsFromPlan,
-  type SubscriptionTerms,
-} from "./subscriptionPolicy";
+  type SubscriptionTerms, isOwnWebhookUrl } from "./subscriptionPolicy";
 import { membershipNote, previewMembershipBenefit, subscriptionLockKey, subscriptionUsage } from "./subscriptionRedemption";
 
 type Prisma = any;
@@ -471,7 +470,7 @@ async function changeRenewal(prisma: Prisma, row: Row, action: "cancel" | "resum
 
 /* ------------------------------------------------------------------ staff */
 
-async function programView(prisma: Prisma, checkWebhook: boolean) {
+async function programView(prisma: Prisma, checkWebhook: boolean, siteOrigin?: string | null) {
   const store = await primaryStore(prisma);
   const [billingReady, plansOnSale, planCount, liveMembers, pastDueMembers] = await Promise.all([
     onlinePaymentReady(prisma),
@@ -486,10 +485,10 @@ async function programView(prisma: Prisma, checkWebhook: boolean) {
 
   let webhook = "not_checked";
   let missingEvents: string[] = [];
-  if (checkWebhook && billingReady) {
+  if (checkWebhook && billingReady && siteOrigin) {
     try {
       const stripe = await stripeBilling();
-      const endpoints = (await stripe.listStripeWebhookEndpoints()).filter((endpoint) => endpoint.status === "enabled" && /\/api\/payment-webhooks\/(stripe|pp_stripe_stripe)\/?$/.test(endpoint.url));
+      const endpoints = (await stripe.listStripeWebhookEndpoints()).filter((endpoint) => endpoint.status === "enabled" && isOwnWebhookUrl(endpoint.url, siteOrigin));
       if (!endpoints.length) webhook = "not_found";
       else {
         const heard = new Set(endpoints.flatMap((endpoint) => endpoint.events));
@@ -503,9 +502,9 @@ async function programView(prisma: Prisma, checkWebhook: boolean) {
   return { enabled: Boolean(store.subscriptionsEnabled), billingReady, plansOnSale, planCount, liveMembers, pastDueMembers, canEnable: blockers.length === 0, blockers, webhook, missingEvents, currencyCode: store.currencyCode, timezone: store.timezone || "America/New_York" };
 }
 
-export async function getCafeSubscriptionProgram(_root: unknown, args: { checkWebhook?: boolean | null }, context: Context) {
+export async function getCafeSubscriptionProgram(_root: unknown, args: { checkWebhook?: boolean | null; siteOrigin?: string | null }, context: Context) {
   if (!permissions.canReadLoyalty({ session: context.session })) throw new Error("Not authorized to read subscriptions");
-  return programView(context.sudo().prisma, Boolean(args.checkWebhook));
+  return programView(context.sudo().prisma, Boolean(args.checkWebhook), args.siteOrigin);
 }
 
 /** Turns memberships on or off for customers. On is refused until card billing works and a plan is on sale. */
