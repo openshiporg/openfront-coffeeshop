@@ -12,31 +12,33 @@ generator client {
 }
 
 model User {
-  id                           String          @id @default(cuid())
-  name                         String          @default("")
-  email                        String          @unique @default("")
-  phone                        String          @default("")
-  password                     String
-  onboardingStatus             String?         @default("not_started")
-  role                         Role?           @relation("User_role", fields: [roleId], references: [id])
-  roleId                       String?         @map("role")
-  cafeOrders                   CafeOrder[]     @relation("CafeOrder_customer")
-  payments                     Payment[]       @relation("Payment_customer")
-  loyaltyAccount               LoyaltyAccount? @relation("LoyaltyAccount_customer")
-  createdAt                    DateTime        @default(now())
-  updatedAt                    DateTime        @default(now()) @updatedAt
-  passwordResetToken           String?
-  passwordResetIssuedAt        DateTime?
-  passwordResetRedeemedAt      DateTime?
-  from_StockMovement_createdBy StockMovement[] @relation("StockMovement_createdBy")
-  from_LoyaltyEvent_createdBy  LoyaltyEvent[]  @relation("LoyaltyEvent_createdBy")
-  from_WasteLog_loggedBy       WasteLog[]      @relation("WasteLog_loggedBy")
-  from_PosOrder_cashier        PosOrder[]      @relation("PosOrder_cashier")
-  from_RegisterShift_openedBy  RegisterShift[] @relation("RegisterShift_openedBy")
-  from_RegisterShift_closedBy  RegisterShift[] @relation("RegisterShift_closedBy")
-  from_CashMovement_recordedBy CashMovement[]  @relation("CashMovement_recordedBy")
-  from_StaffShift_staff        StaffShift[]    @relation("StaffShift_staff")
-  from_PrepBatch_preparedBy    PrepBatch[]     @relation("PrepBatch_preparedBy")
+  id                                     String                   @id @default(cuid())
+  name                                   String                   @default("")
+  email                                  String                   @unique @default("")
+  phone                                  String                   @default("")
+  password                               String
+  onboardingStatus                       String?                  @default("not_started")
+  role                                   Role?                    @relation("User_role", fields: [roleId], references: [id])
+  roleId                                 String?                  @map("role")
+  cafeOrders                             CafeOrder[]              @relation("CafeOrder_customer")
+  payments                               Payment[]                @relation("Payment_customer")
+  loyaltyAccount                         LoyaltyAccount?          @relation("LoyaltyAccount_customer")
+  subscriptions                          Subscription[]           @relation("Subscription_customer")
+  createdAt                              DateTime                 @default(now())
+  updatedAt                              DateTime                 @default(now()) @updatedAt
+  passwordResetToken                     String?
+  passwordResetIssuedAt                  DateTime?
+  passwordResetRedeemedAt                DateTime?
+  from_StockMovement_createdBy           StockMovement[]          @relation("StockMovement_createdBy")
+  from_LoyaltyEvent_createdBy            LoyaltyEvent[]           @relation("LoyaltyEvent_createdBy")
+  from_WasteLog_loggedBy                 WasteLog[]               @relation("WasteLog_loggedBy")
+  from_SubscriptionRedemption_recordedBy SubscriptionRedemption[] @relation("SubscriptionRedemption_recordedBy")
+  from_PosOrder_cashier                  PosOrder[]               @relation("PosOrder_cashier")
+  from_RegisterShift_openedBy            RegisterShift[]          @relation("RegisterShift_openedBy")
+  from_RegisterShift_closedBy            RegisterShift[]          @relation("RegisterShift_closedBy")
+  from_CashMovement_recordedBy           CashMovement[]           @relation("CashMovement_recordedBy")
+  from_StaffShift_staff                  StaffShift[]             @relation("StaffShift_staff")
+  from_PrepBatch_preparedBy              PrepBatch[]              @relation("PrepBatch_preparedBy")
 
   @@index([roleId])
 }
@@ -67,53 +69,57 @@ model Role {
 }
 
 model StoreSetting {
-  id                      String                 @id @default(cuid())
-  singletonKey            String                 @unique @default("primary")
-  name                    String                 @default("")
-  tagline                 String                 @default("")
-  description             String                 @default("")
-  address                 String                 @default("")
-  phone                   String                 @default("")
-  contactEmail            String                 @default("")
-  currencyCode            String                 @default("USD")
-  locale                  String                 @default("en-US")
-  timezone                String                 @default("America/New_York")
-  brandColor              String                 @default("copper")
-  logoIcon                String                 @default("<svg fill=\"none\" height=\"100%\" viewBox=\"0 0 40 48\" width=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"m29.5411 6.41772c2.6913 5.27688 4.209 11.25228 4.209 17.58218s-1.5177 12.3054-4.2091 17.5823c6.2304-3.3881 10.4593-9.9914 10.4593-17.5823s-4.2289-14.19404-10.4592-17.58218z\" fill=\"#6172f3\"/><path d=\"m20.5481 5.99826c-.9047-1.28153-2.4457-1.9717-3.9913-1.70349-9.40496 1.63214-16.5568 9.83343-16.5568 19.70503 0 9.8717 7.1518 18.0729 16.5567 19.7051 1.5456.2682 3.0867-.4219 3.9913-1.7035 3.5923-5.0889 5.7025-11.2988 5.7025-18.0016 0-6.7027-2.1101-12.9126-5.7024-18.00154z\" fill=\"#444ce7\"/></svg>")
-  logoColor               String                 @default("160")
-  weeklyHours             Json?                  @default("[]")
-  pickupLeadTimeMinutes   Int?                   @default(12)
-  pickupWindowMinutes     Int?                   @default(15)
-  pickupCapacityPerWindow Int?                   @default(20)
-  taxRateBasisPoints      Decimal                @default("875") @postgresql.Decimal(7, 2)
-  menuCategories          MenuCategory[]         @relation("MenuCategory_store")
-  menuItems               MenuItem[]             @relation("MenuItem_store")
-  menuItemModifiers       MenuItemModifier[]     @relation("MenuItemModifier_store")
-  cafeOrders              CafeOrder[]            @relation("CafeOrder_store")
-  orderItems              OrderItem[]            @relation("OrderItem_store")
-  posOrders               PosOrder[]             @relation("PosOrder_store")
-  registerShifts          RegisterShift[]        @relation("RegisterShift_store")
-  cashMovements           CashMovement[]         @relation("CashMovement_store")
-  payments                Payment[]              @relation("Payment_store")
-  loyaltyAccounts         LoyaltyAccount[]       @relation("LoyaltyAccount_store")
-  giftCards               GiftCard[]             @relation("GiftCard_store")
-  subscriptions           Subscription[]         @relation("Subscription_store")
-  cateringOrders          CateringOrder[]        @relation("CateringOrder_store")
-  paymentEvents           PaymentEvent[]         @relation("PaymentEvent_store")
-  inventoryItems          InventoryItem[]        @relation("InventoryItem_store")
-  stockMovements          StockMovement[]        @relation("StockMovement_store")
-  suppliers               Supplier[]             @relation("Supplier_store")
-  purchaseOrders          PurchaseOrder[]        @relation("PurchaseOrder_store")
-  inventoryLots           InventoryLot[]         @relation("InventoryLot_store")
-  recipes                 Recipe[]               @relation("Recipe_store")
-  ingredients             Ingredient[]           @relation("Ingredient_store")
-  prepBatches             PrepBatch[]            @relation("PrepBatch_store")
-  prepBatchConsumptions   PrepBatchConsumption[] @relation("PrepBatchConsumption_store")
-  wasteLogs               WasteLog[]             @relation("WasteLog_store")
-  staffShifts             StaffShift[]           @relation("StaffShift_store")
-  commandReceipts         CoffeeCommandReceipt[] @relation("CoffeeCommandReceipt_store")
-  createdAt               DateTime               @default(now())
-  updatedAt               DateTime               @default(now()) @updatedAt
+  id                      String                   @id @default(cuid())
+  singletonKey            String                   @unique @default("primary")
+  name                    String                   @default("")
+  tagline                 String                   @default("")
+  description             String                   @default("")
+  address                 String                   @default("")
+  phone                   String                   @default("")
+  contactEmail            String                   @default("")
+  currencyCode            String                   @default("USD")
+  locale                  String                   @default("en-US")
+  timezone                String                   @default("America/New_York")
+  brandColor              String                   @default("copper")
+  logoIcon                String                   @default("<svg fill=\"none\" height=\"100%\" viewBox=\"0 0 40 48\" width=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"m29.5411 6.41772c2.6913 5.27688 4.209 11.25228 4.209 17.58218s-1.5177 12.3054-4.2091 17.5823c6.2304-3.3881 10.4593-9.9914 10.4593-17.5823s-4.2289-14.19404-10.4592-17.58218z\" fill=\"#6172f3\"/><path d=\"m20.5481 5.99826c-.9047-1.28153-2.4457-1.9717-3.9913-1.70349-9.40496 1.63214-16.5568 9.83343-16.5568 19.70503 0 9.8717 7.1518 18.0729 16.5567 19.7051 1.5456.2682 3.0867-.4219 3.9913-1.7035 3.5923-5.0889 5.7025-11.2988 5.7025-18.0016 0-6.7027-2.1101-12.9126-5.7024-18.00154z\" fill=\"#444ce7\"/></svg>")
+  logoColor               String                   @default("160")
+  weeklyHours             Json?                    @default("[]")
+  pickupLeadTimeMinutes   Int?                     @default(12)
+  pickupWindowMinutes     Int?                     @default(15)
+  pickupCapacityPerWindow Int?                     @default(20)
+  taxRateBasisPoints      Decimal                  @default("875") @postgresql.Decimal(7, 2)
+  menuCategories          MenuCategory[]           @relation("MenuCategory_store")
+  menuItems               MenuItem[]               @relation("MenuItem_store")
+  menuItemModifiers       MenuItemModifier[]       @relation("MenuItemModifier_store")
+  cafeOrders              CafeOrder[]              @relation("CafeOrder_store")
+  orderItems              OrderItem[]              @relation("OrderItem_store")
+  posOrders               PosOrder[]               @relation("PosOrder_store")
+  registerShifts          RegisterShift[]          @relation("RegisterShift_store")
+  cashMovements           CashMovement[]           @relation("CashMovement_store")
+  payments                Payment[]                @relation("Payment_store")
+  loyaltyAccounts         LoyaltyAccount[]         @relation("LoyaltyAccount_store")
+  giftCards               GiftCard[]               @relation("GiftCard_store")
+  subscriptionsEnabled    Boolean                  @default(false)
+  subscriptions           Subscription[]           @relation("Subscription_store")
+  subscriptionPlans       SubscriptionPlan[]       @relation("SubscriptionPlan_store")
+  subscriptionCharges     SubscriptionCharge[]     @relation("SubscriptionCharge_store")
+  subscriptionRedemptions SubscriptionRedemption[] @relation("SubscriptionRedemption_store")
+  cateringOrders          CateringOrder[]          @relation("CateringOrder_store")
+  paymentEvents           PaymentEvent[]           @relation("PaymentEvent_store")
+  inventoryItems          InventoryItem[]          @relation("InventoryItem_store")
+  stockMovements          StockMovement[]          @relation("StockMovement_store")
+  suppliers               Supplier[]               @relation("Supplier_store")
+  purchaseOrders          PurchaseOrder[]          @relation("PurchaseOrder_store")
+  inventoryLots           InventoryLot[]           @relation("InventoryLot_store")
+  recipes                 Recipe[]                 @relation("Recipe_store")
+  ingredients             Ingredient[]             @relation("Ingredient_store")
+  prepBatches             PrepBatch[]              @relation("PrepBatch_store")
+  prepBatchConsumptions   PrepBatchConsumption[]   @relation("PrepBatchConsumption_store")
+  wasteLogs               WasteLog[]               @relation("WasteLog_store")
+  staffShifts             StaffShift[]             @relation("StaffShift_store")
+  commandReceipts         CoffeeCommandReceipt[]   @relation("CoffeeCommandReceipt_store")
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @default(now()) @updatedAt
 }
 
 model MenuCategory {
@@ -132,35 +138,37 @@ model MenuCategory {
 }
 
 model MenuItem {
-  id                   String             @id @default(cuid())
-  idempotencyKey       String?            @unique
-  name                 String             @default("")
-  store                StoreSetting       @relation("MenuItem_store", fields: [storeId], references: [id])
-  storeId              String             @map("store")
-  description          Json               @default("[{\"type\":\"paragraph\",\"children\":[{\"text\":\"\"}]}]")
-  shortDescription     String             @default("")
-  price                Int
-  available            Boolean            @default(true)
-  featured             Boolean            @default(false)
-  popular              Boolean            @default(false)
-  imageUrl             String?
-  menuItemImages       MenuItemImage[]    @relation("MenuItem_menuItemImages")
-  prepTimeMinutes      Int?               @default(5)
-  caffeineMg           Int?
-  calories             Int?
-  barStation           String?            @default("espresso_bar")
-  temperatureOptions   Json               @default("[\"hot\"]")
-  dietaryFlags         Json               @default("[]")
-  serviceWindows       Json               @default("[\"all_day\"]")
-  category             MenuCategory?      @relation("MenuItem_category", fields: [categoryId], references: [id])
-  categoryId           String?            @map("category")
-  modifiers            MenuItemModifier[] @relation("MenuItemModifier_menuItem")
-  orderItems           OrderItem[]        @relation("OrderItem_menuItem")
-  inventoryItem        InventoryItem?     @relation("MenuItem_inventoryItem", fields: [inventoryItemId], references: [id])
-  inventoryItemId      String?            @map("inventoryItem")
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @default(now()) @updatedAt
-  from_Recipe_menuItem Recipe[]           @relation("Recipe_menuItem")
+  id                                   String                   @id @default(cuid())
+  idempotencyKey                       String?                  @unique
+  name                                 String                   @default("")
+  store                                StoreSetting             @relation("MenuItem_store", fields: [storeId], references: [id])
+  storeId                              String                   @map("store")
+  description                          Json                     @default("[{\"type\":\"paragraph\",\"children\":[{\"text\":\"\"}]}]")
+  shortDescription                     String                   @default("")
+  price                                Int
+  available                            Boolean                  @default(true)
+  featured                             Boolean                  @default(false)
+  popular                              Boolean                  @default(false)
+  imageUrl                             String?
+  menuItemImages                       MenuItemImage[]          @relation("MenuItem_menuItemImages")
+  prepTimeMinutes                      Int?                     @default(5)
+  caffeineMg                           Int?
+  calories                             Int?
+  barStation                           String?                  @default("espresso_bar")
+  temperatureOptions                   Json                     @default("[\"hot\"]")
+  dietaryFlags                         Json                     @default("[]")
+  serviceWindows                       Json                     @default("[\"all_day\"]")
+  category                             MenuCategory?            @relation("MenuItem_category", fields: [categoryId], references: [id])
+  categoryId                           String?                  @map("category")
+  modifiers                            MenuItemModifier[]       @relation("MenuItemModifier_menuItem")
+  orderItems                           OrderItem[]              @relation("OrderItem_menuItem")
+  inventoryItem                        InventoryItem?           @relation("MenuItem_inventoryItem", fields: [inventoryItemId], references: [id])
+  inventoryItemId                      String?                  @map("inventoryItem")
+  createdAt                            DateTime                 @default(now())
+  updatedAt                            DateTime                 @default(now()) @updatedAt
+  from_SubscriptionPlan_eligibleItems  SubscriptionPlan[]       @relation("SubscriptionPlan_eligibleItems")
+  from_SubscriptionRedemption_menuItem SubscriptionRedemption[] @relation("SubscriptionRedemption_menuItem")
+  from_Recipe_menuItem                 Recipe[]                 @relation("Recipe_menuItem")
 
   @@index([storeId])
   @@index([categoryId])
@@ -216,48 +224,49 @@ model MenuItemModifier {
 }
 
 model CafeOrder {
-  id                      String                 @id @default(cuid())
-  orderNumber             String                 @unique @default("")
-  idempotencyKey          String?                @unique
+  id                      String                   @id @default(cuid())
+  orderNumber             String                   @unique @default("")
+  idempotencyKey          String?                  @unique
   requestFingerprint      String?
-  fulfillmentType         String?                @default("pickup")
-  orderSource             String?                @default("online")
-  status                  String?                @default("open")
-  customerName            String                 @default("")
-  customerEmail           String                 @default("")
-  customerPhone           String                 @default("")
-  pickupName              String                 @default("")
-  specialInstructions     String                 @default("")
-  subtotal                Int?                   @default(0)
-  tax                     Int?                   @default(0)
-  tip                     Int?                   @default(0)
-  discount                Int?                   @default(0)
-  total                   Int?                   @default(0)
-  currencyCode            String                 @default("USD")
+  fulfillmentType         String?                  @default("pickup")
+  orderSource             String?                  @default("online")
+  status                  String?                  @default("open")
+  customerName            String                   @default("")
+  customerEmail           String                   @default("")
+  customerPhone           String                   @default("")
+  pickupName              String                   @default("")
+  specialInstructions     String                   @default("")
+  subtotal                Int?                     @default(0)
+  tax                     Int?                     @default(0)
+  tip                     Int?                     @default(0)
+  discount                Int?                     @default(0)
+  total                   Int?                     @default(0)
+  currencyCode            String                   @default("USD")
   paidAt                  DateTime?
   promisedAt              DateTime?
   startedAt               DateTime?
   readyAt                 DateTime?
   completedAt             DateTime?
   cancelledAt             DateTime?
-  isRush                  Boolean                @default(false)
-  handoffCode             String                 @default("")
-  secretKey               String                 @default("")
-  store                   StoreSetting           @relation("CafeOrder_store", fields: [storeId], references: [id])
-  storeId                 String                 @map("store")
-  customer                User?                  @relation("CafeOrder_customer", fields: [customerId], references: [id])
-  customerId              String?                @map("customer")
-  orderItems              OrderItem[]            @relation("OrderItem_order")
-  payments                Payment[]              @relation("Payment_order")
-  paymentEvents           PaymentEvent[]         @relation("PaymentEvent_order")
-  stockMovements          StockMovement[]        @relation("StockMovement_order")
-  prepBatchConsumptions   PrepBatchConsumption[] @relation("PrepBatchConsumption_order")
-  loyaltyAccount          LoyaltyAccount?        @relation("CafeOrder_loyaltyAccount", fields: [loyaltyAccountId], references: [id])
-  loyaltyAccountId        String?                @map("loyaltyAccount")
-  loyaltyEvents           LoyaltyEvent[]         @relation("LoyaltyEvent_order")
-  createdAt               DateTime               @default(now())
-  updatedAt               DateTime               @default(now()) @updatedAt
-  from_PosOrder_cafeOrder PosOrder[]             @relation("PosOrder_cafeOrder")
+  isRush                  Boolean                  @default(false)
+  handoffCode             String                   @default("")
+  secretKey               String                   @default("")
+  store                   StoreSetting             @relation("CafeOrder_store", fields: [storeId], references: [id])
+  storeId                 String                   @map("store")
+  customer                User?                    @relation("CafeOrder_customer", fields: [customerId], references: [id])
+  customerId              String?                  @map("customer")
+  orderItems              OrderItem[]              @relation("OrderItem_order")
+  payments                Payment[]                @relation("Payment_order")
+  paymentEvents           PaymentEvent[]           @relation("PaymentEvent_order")
+  stockMovements          StockMovement[]          @relation("StockMovement_order")
+  prepBatchConsumptions   PrepBatchConsumption[]   @relation("PrepBatchConsumption_order")
+  loyaltyAccount          LoyaltyAccount?          @relation("CafeOrder_loyaltyAccount", fields: [loyaltyAccountId], references: [id])
+  loyaltyAccountId        String?                  @map("loyaltyAccount")
+  loyaltyEvents           LoyaltyEvent[]           @relation("LoyaltyEvent_order")
+  subscriptionRedemptions SubscriptionRedemption[] @relation("SubscriptionRedemption_order")
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @default(now()) @updatedAt
+  from_PosOrder_cafeOrder PosOrder[]               @relation("PosOrder_cafeOrder")
 
   @@index([storeId])
   @@index([customerId])
@@ -576,25 +585,134 @@ model CateringOrder {
 }
 
 model Subscription {
-  id                 String          @id @default(cuid())
-  subscriptionNumber String          @unique @default("")
-  store              StoreSetting    @relation("Subscription_store", fields: [storeId], references: [id])
-  storeId            String          @map("store")
-  loyaltyAccount     LoyaltyAccount? @relation("Subscription_loyaltyAccount", fields: [loyaltyAccountId], references: [id])
-  loyaltyAccountId   String?         @map("loyaltyAccount")
-  status             String?         @default("trialing")
-  planName           String          @default("")
-  billingInterval    String?         @default("monthly")
-  priceCents         Int?            @default(0)
-  startsAt           DateTime?
-  renewsAt           DateTime?
-  cancelledAt        DateTime?
-  metadata           Json?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @default(now()) @updatedAt
+  id                   String                   @id @default(cuid())
+  subscriptionNumber   String                   @unique @default("")
+  store                StoreSetting             @relation("Subscription_store", fields: [storeId], references: [id])
+  storeId              String                   @map("store")
+  plan                 SubscriptionPlan?        @relation("Subscription_plan", fields: [planId], references: [id])
+  planId               String?                  @map("plan")
+  customer             User?                    @relation("Subscription_customer", fields: [customerId], references: [id])
+  customerId           String?                  @map("customer")
+  customerName         String                   @default("")
+  customerEmail        String                   @default("")
+  loyaltyAccount       LoyaltyAccount?          @relation("Subscription_loyaltyAccount", fields: [loyaltyAccountId], references: [id])
+  loyaltyAccountId     String?                  @map("loyaltyAccount")
+  status               String?                  @default("incomplete")
+  memberCode           String?                  @unique
+  planName             String                   @default("")
+  billingInterval      String?                  @default("monthly")
+  priceCents           Int?                     @default(0)
+  acceptedTerms        Json?
+  termsSnapshot        Json?
+  startsAt             DateTime?
+  currentPeriodStart   DateTime?
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean                  @default(false)
+  renewsAt             DateTime?
+  cancelledAt          DateTime?
+  stripeCustomerId     String                   @default("")
+  stripeSubscriptionId String?                  @unique
+  checkoutSessionId    String                   @default("")
+  checkoutKey          String?                  @unique
+  paymentProblemUrl    String                   @default("")
+  lastReconciledAt     DateTime?
+  charges              SubscriptionCharge[]     @relation("SubscriptionCharge_subscription")
+  redemptions          SubscriptionRedemption[] @relation("SubscriptionRedemption_subscription")
+  metadata             Json?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @default(now()) @updatedAt
 
   @@index([storeId])
+  @@index([planId])
+  @@index([customerId])
+  @@index([customerEmail])
   @@index([loyaltyAccountId])
+  @@index([stripeCustomerId])
+  @@index([checkoutSessionId])
+}
+
+model SubscriptionPlan {
+  id                String         @id @default(cuid())
+  store             StoreSetting   @relation("SubscriptionPlan_store", fields: [storeId], references: [id])
+  storeId           String         @map("store")
+  name              String         @default("")
+  description       String         @default("")
+  status            String?        @default("draft")
+  sortOrder         Int?           @default(0)
+  priceCents        Int
+  billingInterval   String?        @default("monthly")
+  percentOff        Int?           @default(100)
+  itemScope         String?        @default("all_drinks")
+  eligibleItems     MenuItem[]     @relation("SubscriptionPlan_eligibleItems")
+  extrasPolicy      String?        @default("charged")
+  dailyLimit        Int?
+  cycleLimit        Int?
+  minMinutesBetween Int?           @default(0)
+  subscriptions     Subscription[] @relation("Subscription_plan")
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @default(now()) @updatedAt
+
+  @@index([storeId])
+}
+
+model SubscriptionCharge {
+  id                    String        @id @default(cuid())
+  store                 StoreSetting  @relation("SubscriptionCharge_store", fields: [storeId], references: [id])
+  storeId               String        @map("store")
+  subscription          Subscription? @relation("SubscriptionCharge_subscription", fields: [subscriptionId], references: [id])
+  subscriptionId        String?       @map("subscription")
+  stripeInvoiceId       String        @unique @default("")
+  stripePaymentIntentId String        @default("")
+  status                String?       @default("open")
+  amountCents           Int
+  currencyCode          String        @default("USD")
+  billingReason         String        @default("")
+  periodStart           DateTime?
+  periodEnd             DateTime?
+  paidAt                DateTime?
+  refundedAmountCents   Int?          @default(0)
+  refundedAt            DateTime?
+  refundReference       String        @default("")
+  hostedInvoiceUrl      String        @default("")
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @default(now()) @updatedAt
+
+  @@index([storeId])
+  @@index([subscriptionId])
+  @@index([stripePaymentIntentId])
+}
+
+model SubscriptionRedemption {
+  id             String        @id @default(cuid())
+  store          StoreSetting  @relation("SubscriptionRedemption_store", fields: [storeId], references: [id])
+  storeId        String        @map("store")
+  subscription   Subscription? @relation("SubscriptionRedemption_subscription", fields: [subscriptionId], references: [id])
+  subscriptionId String?       @map("subscription")
+  order          CafeOrder?    @relation("SubscriptionRedemption_order", fields: [orderId], references: [id])
+  orderId        String?       @map("order")
+  menuItem       MenuItem?     @relation("SubscriptionRedemption_menuItem", fields: [menuItemId], references: [id])
+  menuItemId     String?       @map("menuItem")
+  itemName       String        @default("")
+  unitPriceCents Int
+  discountCents  Int
+  status         String?       @default("redeemed")
+  channel        String?       @default("online")
+  storeDay       String        @default("")
+  periodStart    DateTime?
+  redeemedAt     DateTime      @default(now())
+  reversedAt     DateTime?
+  reverseReason  String        @default("")
+  recordedBy     User?         @relation("SubscriptionRedemption_recordedBy", fields: [recordedById], references: [id])
+  recordedById   String?       @map("recordedBy")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @default(now()) @updatedAt
+
+  @@index([storeId])
+  @@index([subscriptionId])
+  @@index([orderId])
+  @@index([menuItemId])
+  @@index([storeDay])
+  @@index([recordedById])
 }
 
 model PosOrder {

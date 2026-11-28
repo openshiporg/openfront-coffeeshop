@@ -14,6 +14,8 @@ type User {
   payments(where: PaymentWhereInput! = {}, orderBy: [PaymentOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PaymentWhereUniqueInput): [Payment!]
   paymentsCount(where: PaymentWhereInput! = {}): Int
   loyaltyAccount: LoyaltyAccount
+  subscriptions(where: SubscriptionWhereInput! = {}, orderBy: [SubscriptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionWhereUniqueInput): [Subscription!]
+  subscriptionsCount(where: SubscriptionWhereInput! = {}): Int
   createdAt: DateTime
   updatedAt: DateTime
   passwordResetToken: PasswordState
@@ -44,6 +46,7 @@ input UserWhereInput {
   cafeOrders: CafeOrderManyRelationFilter
   payments: PaymentManyRelationFilter
   loyaltyAccount: LoyaltyAccountWhereInput
+  subscriptions: SubscriptionManyRelationFilter
   createdAt: DateTimeFilter
   updatedAt: DateTimeFilter
   passwordResetToken: PasswordFilter
@@ -123,6 +126,12 @@ input PaymentManyRelationFilter {
   none: PaymentWhereInput
 }
 
+input SubscriptionManyRelationFilter {
+  every: SubscriptionWhereInput
+  some: SubscriptionWhereInput
+  none: SubscriptionWhereInput
+}
+
 input DateTimeFilter {
   equals: DateTime
   in: [DateTime!]
@@ -175,6 +184,7 @@ input UserUpdateInput {
   cafeOrders: CafeOrderRelateToManyForUpdateInput
   payments: PaymentRelateToManyForUpdateInput
   loyaltyAccount: LoyaltyAccountRelateToOneForUpdateInput
+  subscriptions: SubscriptionRelateToManyForUpdateInput
   createdAt: DateTime
   updatedAt: DateTime
   passwordResetToken: String
@@ -208,6 +218,13 @@ input LoyaltyAccountRelateToOneForUpdateInput {
   disconnect: Boolean
 }
 
+input SubscriptionRelateToManyForUpdateInput {
+  disconnect: [SubscriptionWhereUniqueInput!]
+  set: [SubscriptionWhereUniqueInput!]
+  create: [SubscriptionCreateInput!]
+  connect: [SubscriptionWhereUniqueInput!]
+}
+
 input UserUpdateArgs {
   where: UserWhereUniqueInput!
   data: UserUpdateInput!
@@ -223,6 +240,7 @@ input UserCreateInput {
   cafeOrders: CafeOrderRelateToManyForCreateInput
   payments: PaymentRelateToManyForCreateInput
   loyaltyAccount: LoyaltyAccountRelateToOneForCreateInput
+  subscriptions: SubscriptionRelateToManyForCreateInput
   createdAt: DateTime
   updatedAt: DateTime
   passwordResetToken: String
@@ -248,6 +266,11 @@ input PaymentRelateToManyForCreateInput {
 input LoyaltyAccountRelateToOneForCreateInput {
   create: LoyaltyAccountCreateInput
   connect: LoyaltyAccountWhereUniqueInput
+}
+
+input SubscriptionRelateToManyForCreateInput {
+  create: [SubscriptionCreateInput!]
+  connect: [SubscriptionWhereUniqueInput!]
 }
 
 type Role {
@@ -450,8 +473,15 @@ type StoreSetting {
   loyaltyAccountsCount(where: LoyaltyAccountWhereInput! = {}): Int
   giftCards(where: GiftCardWhereInput! = {}, orderBy: [GiftCardOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: GiftCardWhereUniqueInput): [GiftCard!]
   giftCardsCount(where: GiftCardWhereInput! = {}): Int
+  subscriptionsEnabled: Boolean
   subscriptions(where: SubscriptionWhereInput! = {}, orderBy: [SubscriptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionWhereUniqueInput): [Subscription!]
   subscriptionsCount(where: SubscriptionWhereInput! = {}): Int
+  subscriptionPlans(where: SubscriptionPlanWhereInput! = {}, orderBy: [SubscriptionPlanOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionPlanWhereUniqueInput): [SubscriptionPlan!]
+  subscriptionPlansCount(where: SubscriptionPlanWhereInput! = {}): Int
+  subscriptionCharges(where: SubscriptionChargeWhereInput! = {}, orderBy: [SubscriptionChargeOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionChargeWhereUniqueInput): [SubscriptionCharge!]
+  subscriptionChargesCount(where: SubscriptionChargeWhereInput! = {}): Int
+  subscriptionRedemptions(where: SubscriptionRedemptionWhereInput! = {}, orderBy: [SubscriptionRedemptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionRedemptionWhereUniqueInput): [SubscriptionRedemption!]
+  subscriptionRedemptionsCount(where: SubscriptionRedemptionWhereInput! = {}): Int
   cateringOrders(where: CateringOrderWhereInput! = {}, orderBy: [CateringOrderOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: CateringOrderWhereUniqueInput): [CateringOrder!]
   cateringOrdersCount(where: CateringOrderWhereInput! = {}): Int
   paymentEvents(where: PaymentEventWhereInput! = {}, orderBy: [PaymentEventOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PaymentEventWhereUniqueInput): [PaymentEvent!]
@@ -524,7 +554,11 @@ input StoreSettingWhereInput {
   payments: PaymentManyRelationFilter
   loyaltyAccounts: LoyaltyAccountManyRelationFilter
   giftCards: GiftCardManyRelationFilter
+  subscriptionsEnabled: BooleanFilter
   subscriptions: SubscriptionManyRelationFilter
+  subscriptionPlans: SubscriptionPlanManyRelationFilter
+  subscriptionCharges: SubscriptionChargeManyRelationFilter
+  subscriptionRedemptions: SubscriptionRedemptionManyRelationFilter
   cateringOrders: CateringOrderManyRelationFilter
   paymentEvents: PaymentEventManyRelationFilter
   inventoryItems: InventoryItemManyRelationFilter
@@ -619,10 +653,22 @@ input GiftCardManyRelationFilter {
   none: GiftCardWhereInput
 }
 
-input SubscriptionManyRelationFilter {
-  every: SubscriptionWhereInput
-  some: SubscriptionWhereInput
-  none: SubscriptionWhereInput
+input SubscriptionPlanManyRelationFilter {
+  every: SubscriptionPlanWhereInput
+  some: SubscriptionPlanWhereInput
+  none: SubscriptionPlanWhereInput
+}
+
+input SubscriptionChargeManyRelationFilter {
+  every: SubscriptionChargeWhereInput
+  some: SubscriptionChargeWhereInput
+  none: SubscriptionChargeWhereInput
+}
+
+input SubscriptionRedemptionManyRelationFilter {
+  every: SubscriptionRedemptionWhereInput
+  some: SubscriptionRedemptionWhereInput
+  none: SubscriptionRedemptionWhereInput
 }
 
 input CateringOrderManyRelationFilter {
@@ -728,6 +774,7 @@ input StoreSettingOrderByInput {
   pickupWindowMinutes: OrderDirection
   pickupCapacityPerWindow: OrderDirection
   taxRateBasisPoints: OrderDirection
+  subscriptionsEnabled: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
 }
@@ -762,7 +809,11 @@ input StoreSettingUpdateInput {
   payments: PaymentRelateToManyForUpdateInput
   loyaltyAccounts: LoyaltyAccountRelateToManyForUpdateInput
   giftCards: GiftCardRelateToManyForUpdateInput
+  subscriptionsEnabled: Boolean
   subscriptions: SubscriptionRelateToManyForUpdateInput
+  subscriptionPlans: SubscriptionPlanRelateToManyForUpdateInput
+  subscriptionCharges: SubscriptionChargeRelateToManyForUpdateInput
+  subscriptionRedemptions: SubscriptionRedemptionRelateToManyForUpdateInput
   cateringOrders: CateringOrderRelateToManyForUpdateInput
   paymentEvents: PaymentEventRelateToManyForUpdateInput
   inventoryItems: InventoryItemRelateToManyForUpdateInput
@@ -844,11 +895,25 @@ input GiftCardRelateToManyForUpdateInput {
   connect: [GiftCardWhereUniqueInput!]
 }
 
-input SubscriptionRelateToManyForUpdateInput {
-  disconnect: [SubscriptionWhereUniqueInput!]
-  set: [SubscriptionWhereUniqueInput!]
-  create: [SubscriptionCreateInput!]
-  connect: [SubscriptionWhereUniqueInput!]
+input SubscriptionPlanRelateToManyForUpdateInput {
+  disconnect: [SubscriptionPlanWhereUniqueInput!]
+  set: [SubscriptionPlanWhereUniqueInput!]
+  create: [SubscriptionPlanCreateInput!]
+  connect: [SubscriptionPlanWhereUniqueInput!]
+}
+
+input SubscriptionChargeRelateToManyForUpdateInput {
+  disconnect: [SubscriptionChargeWhereUniqueInput!]
+  set: [SubscriptionChargeWhereUniqueInput!]
+  create: [SubscriptionChargeCreateInput!]
+  connect: [SubscriptionChargeWhereUniqueInput!]
+}
+
+input SubscriptionRedemptionRelateToManyForUpdateInput {
+  disconnect: [SubscriptionRedemptionWhereUniqueInput!]
+  set: [SubscriptionRedemptionWhereUniqueInput!]
+  create: [SubscriptionRedemptionCreateInput!]
+  connect: [SubscriptionRedemptionWhereUniqueInput!]
 }
 
 input CateringOrderRelateToManyForUpdateInput {
@@ -984,7 +1049,11 @@ input StoreSettingCreateInput {
   payments: PaymentRelateToManyForCreateInput
   loyaltyAccounts: LoyaltyAccountRelateToManyForCreateInput
   giftCards: GiftCardRelateToManyForCreateInput
+  subscriptionsEnabled: Boolean
   subscriptions: SubscriptionRelateToManyForCreateInput
+  subscriptionPlans: SubscriptionPlanRelateToManyForCreateInput
+  subscriptionCharges: SubscriptionChargeRelateToManyForCreateInput
+  subscriptionRedemptions: SubscriptionRedemptionRelateToManyForCreateInput
   cateringOrders: CateringOrderRelateToManyForCreateInput
   paymentEvents: PaymentEventRelateToManyForCreateInput
   inventoryItems: InventoryItemRelateToManyForCreateInput
@@ -1048,9 +1117,19 @@ input GiftCardRelateToManyForCreateInput {
   connect: [GiftCardWhereUniqueInput!]
 }
 
-input SubscriptionRelateToManyForCreateInput {
-  create: [SubscriptionCreateInput!]
-  connect: [SubscriptionWhereUniqueInput!]
+input SubscriptionPlanRelateToManyForCreateInput {
+  create: [SubscriptionPlanCreateInput!]
+  connect: [SubscriptionPlanWhereUniqueInput!]
+}
+
+input SubscriptionChargeRelateToManyForCreateInput {
+  create: [SubscriptionChargeCreateInput!]
+  connect: [SubscriptionChargeWhereUniqueInput!]
+}
+
+input SubscriptionRedemptionRelateToManyForCreateInput {
+  create: [SubscriptionRedemptionCreateInput!]
+  connect: [SubscriptionRedemptionWhereUniqueInput!]
 }
 
 input CateringOrderRelateToManyForCreateInput {
@@ -1673,6 +1752,8 @@ type CafeOrder {
   loyaltyAccount: LoyaltyAccount
   loyaltyEvents(where: LoyaltyEventWhereInput! = {}, orderBy: [LoyaltyEventOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: LoyaltyEventWhereUniqueInput): [LoyaltyEvent!]
   loyaltyEventsCount(where: LoyaltyEventWhereInput! = {}): Int
+  subscriptionRedemptions(where: SubscriptionRedemptionWhereInput! = {}, orderBy: [SubscriptionRedemptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionRedemptionWhereUniqueInput): [SubscriptionRedemption!]
+  subscriptionRedemptionsCount(where: SubscriptionRedemptionWhereInput! = {}): Int
   createdAt: DateTime
   updatedAt: DateTime
 }
@@ -1719,6 +1800,7 @@ input CafeOrderWhereInput {
   prepBatchConsumptions: PrepBatchConsumptionManyRelationFilter
   loyaltyAccount: LoyaltyAccountWhereInput
   loyaltyEvents: LoyaltyEventManyRelationFilter
+  subscriptionRedemptions: SubscriptionRedemptionManyRelationFilter
   createdAt: DateTimeFilter
   updatedAt: DateTimeFilter
 }
@@ -1794,6 +1876,7 @@ input CafeOrderUpdateInput {
   prepBatchConsumptions: PrepBatchConsumptionRelateToManyForUpdateInput
   loyaltyAccount: LoyaltyAccountRelateToOneForUpdateInput
   loyaltyEvents: LoyaltyEventRelateToManyForUpdateInput
+  subscriptionRedemptions: SubscriptionRedemptionRelateToManyForUpdateInput
   createdAt: DateTime
   updatedAt: DateTime
 }
@@ -1852,6 +1935,7 @@ input CafeOrderCreateInput {
   prepBatchConsumptions: PrepBatchConsumptionRelateToManyForCreateInput
   loyaltyAccount: LoyaltyAccountRelateToOneForCreateInput
   loyaltyEvents: LoyaltyEventRelateToManyForCreateInput
+  subscriptionRedemptions: SubscriptionRedemptionRelateToManyForCreateInput
   createdAt: DateTime
   updatedAt: DateTime
 }
@@ -3186,14 +3270,34 @@ type Subscription {
   id: ID!
   subscriptionNumber: String
   store: StoreSetting
+  plan: SubscriptionPlan
+  customer: User
+  customerName: String
+  customerEmail: String
   loyaltyAccount: LoyaltyAccount
   status: String
+  memberCode: String
   planName: String
   billingInterval: String
   priceCents: Int
+  acceptedTerms: JSON
+  termsSnapshot: JSON
   startsAt: DateTime
+  currentPeriodStart: DateTime
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
   renewsAt: DateTime
   cancelledAt: DateTime
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  checkoutSessionId: String
+  checkoutKey: String
+  paymentProblemUrl: String
+  lastReconciledAt: DateTime
+  charges(where: SubscriptionChargeWhereInput! = {}, orderBy: [SubscriptionChargeOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionChargeWhereUniqueInput): [SubscriptionCharge!]
+  chargesCount(where: SubscriptionChargeWhereInput! = {}): Int
+  redemptions(where: SubscriptionRedemptionWhereInput! = {}, orderBy: [SubscriptionRedemptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionRedemptionWhereUniqueInput): [SubscriptionRedemption!]
+  redemptionsCount(where: SubscriptionRedemptionWhereInput! = {}): Int
   metadata: JSON
   createdAt: DateTime
   updatedAt: DateTime
@@ -3202,6 +3306,9 @@ type Subscription {
 input SubscriptionWhereUniqueInput {
   id: ID
   subscriptionNumber: String
+  memberCode: String
+  stripeSubscriptionId: String
+  checkoutKey: String
 }
 
 input SubscriptionWhereInput {
@@ -3211,14 +3318,30 @@ input SubscriptionWhereInput {
   id: IDFilter
   subscriptionNumber: StringFilter
   store: StoreSettingWhereInput
+  plan: SubscriptionPlanWhereInput
+  customer: UserWhereInput
+  customerName: StringFilter
+  customerEmail: StringFilter
   loyaltyAccount: LoyaltyAccountWhereInput
   status: StringNullableFilter
+  memberCode: StringNullableFilter
   planName: StringFilter
   billingInterval: StringNullableFilter
   priceCents: IntNullableFilter
   startsAt: DateTimeNullableFilter
+  currentPeriodStart: DateTimeNullableFilter
+  currentPeriodEnd: DateTimeNullableFilter
+  cancelAtPeriodEnd: BooleanFilter
   renewsAt: DateTimeNullableFilter
   cancelledAt: DateTimeNullableFilter
+  stripeCustomerId: StringFilter
+  stripeSubscriptionId: StringNullableFilter
+  checkoutSessionId: StringFilter
+  checkoutKey: StringNullableFilter
+  paymentProblemUrl: StringFilter
+  lastReconciledAt: DateTimeNullableFilter
+  charges: SubscriptionChargeManyRelationFilter
+  redemptions: SubscriptionRedemptionManyRelationFilter
   createdAt: DateTimeFilter
   updatedAt: DateTimeFilter
 }
@@ -3226,13 +3349,25 @@ input SubscriptionWhereInput {
 input SubscriptionOrderByInput {
   id: OrderDirection
   subscriptionNumber: OrderDirection
+  customerName: OrderDirection
+  customerEmail: OrderDirection
   status: OrderDirection
+  memberCode: OrderDirection
   planName: OrderDirection
   billingInterval: OrderDirection
   priceCents: OrderDirection
   startsAt: OrderDirection
+  currentPeriodStart: OrderDirection
+  currentPeriodEnd: OrderDirection
+  cancelAtPeriodEnd: OrderDirection
   renewsAt: OrderDirection
   cancelledAt: OrderDirection
+  stripeCustomerId: OrderDirection
+  stripeSubscriptionId: OrderDirection
+  checkoutSessionId: OrderDirection
+  checkoutKey: OrderDirection
+  paymentProblemUrl: OrderDirection
+  lastReconciledAt: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
 }
@@ -3240,17 +3375,41 @@ input SubscriptionOrderByInput {
 input SubscriptionUpdateInput {
   subscriptionNumber: String
   store: StoreSettingRelateToOneForUpdateInput
+  plan: SubscriptionPlanRelateToOneForUpdateInput
+  customer: UserRelateToOneForUpdateInput
+  customerName: String
+  customerEmail: String
   loyaltyAccount: LoyaltyAccountRelateToOneForUpdateInput
   status: String
+  memberCode: String
   planName: String
   billingInterval: String
   priceCents: Int
+  acceptedTerms: JSON
+  termsSnapshot: JSON
   startsAt: DateTime
+  currentPeriodStart: DateTime
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
   renewsAt: DateTime
   cancelledAt: DateTime
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  checkoutSessionId: String
+  checkoutKey: String
+  paymentProblemUrl: String
+  lastReconciledAt: DateTime
+  charges: SubscriptionChargeRelateToManyForUpdateInput
+  redemptions: SubscriptionRedemptionRelateToManyForUpdateInput
   metadata: JSON
   createdAt: DateTime
   updatedAt: DateTime
+}
+
+input SubscriptionPlanRelateToOneForUpdateInput {
+  create: SubscriptionPlanCreateInput
+  connect: SubscriptionPlanWhereUniqueInput
+  disconnect: Boolean
 }
 
 input SubscriptionUpdateArgs {
@@ -3261,15 +3420,387 @@ input SubscriptionUpdateArgs {
 input SubscriptionCreateInput {
   subscriptionNumber: String
   store: StoreSettingRelateToOneForCreateInput
+  plan: SubscriptionPlanRelateToOneForCreateInput
+  customer: UserRelateToOneForCreateInput
+  customerName: String
+  customerEmail: String
   loyaltyAccount: LoyaltyAccountRelateToOneForCreateInput
   status: String
+  memberCode: String
   planName: String
   billingInterval: String
   priceCents: Int
+  acceptedTerms: JSON
+  termsSnapshot: JSON
   startsAt: DateTime
+  currentPeriodStart: DateTime
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
   renewsAt: DateTime
   cancelledAt: DateTime
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  checkoutSessionId: String
+  checkoutKey: String
+  paymentProblemUrl: String
+  lastReconciledAt: DateTime
+  charges: SubscriptionChargeRelateToManyForCreateInput
+  redemptions: SubscriptionRedemptionRelateToManyForCreateInput
   metadata: JSON
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionPlanRelateToOneForCreateInput {
+  create: SubscriptionPlanCreateInput
+  connect: SubscriptionPlanWhereUniqueInput
+}
+
+type SubscriptionPlan {
+  id: ID!
+  store: StoreSetting
+  name: String
+  description: String
+  status: String
+  sortOrder: Int
+  priceCents: Int
+  billingInterval: String
+  percentOff: Int
+  itemScope: String
+  eligibleItems(where: MenuItemWhereInput! = {}, orderBy: [MenuItemOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: MenuItemWhereUniqueInput): [MenuItem!]
+  eligibleItemsCount(where: MenuItemWhereInput! = {}): Int
+  extrasPolicy: String
+  dailyLimit: Int
+  cycleLimit: Int
+  minMinutesBetween: Int
+  subscriptions(where: SubscriptionWhereInput! = {}, orderBy: [SubscriptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionWhereUniqueInput): [Subscription!]
+  subscriptionsCount(where: SubscriptionWhereInput! = {}): Int
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionPlanWhereUniqueInput {
+  id: ID
+}
+
+input SubscriptionPlanWhereInput {
+  AND: [SubscriptionPlanWhereInput!]
+  OR: [SubscriptionPlanWhereInput!]
+  NOT: [SubscriptionPlanWhereInput!]
+  id: IDFilter
+  store: StoreSettingWhereInput
+  name: StringFilter
+  description: StringFilter
+  status: StringNullableFilter
+  sortOrder: IntNullableFilter
+  priceCents: IntFilter
+  billingInterval: StringNullableFilter
+  percentOff: IntNullableFilter
+  itemScope: StringNullableFilter
+  eligibleItems: MenuItemManyRelationFilter
+  extrasPolicy: StringNullableFilter
+  dailyLimit: IntNullableFilter
+  cycleLimit: IntNullableFilter
+  minMinutesBetween: IntNullableFilter
+  subscriptions: SubscriptionManyRelationFilter
+  createdAt: DateTimeFilter
+  updatedAt: DateTimeFilter
+}
+
+input SubscriptionPlanOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  description: OrderDirection
+  status: OrderDirection
+  sortOrder: OrderDirection
+  priceCents: OrderDirection
+  billingInterval: OrderDirection
+  percentOff: OrderDirection
+  itemScope: OrderDirection
+  extrasPolicy: OrderDirection
+  dailyLimit: OrderDirection
+  cycleLimit: OrderDirection
+  minMinutesBetween: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input SubscriptionPlanUpdateInput {
+  store: StoreSettingRelateToOneForUpdateInput
+  name: String
+  description: String
+  status: String
+  sortOrder: Int
+  priceCents: Int
+  billingInterval: String
+  percentOff: Int
+  itemScope: String
+  eligibleItems: MenuItemRelateToManyForUpdateInput
+  extrasPolicy: String
+  dailyLimit: Int
+  cycleLimit: Int
+  minMinutesBetween: Int
+  subscriptions: SubscriptionRelateToManyForUpdateInput
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionPlanUpdateArgs {
+  where: SubscriptionPlanWhereUniqueInput!
+  data: SubscriptionPlanUpdateInput!
+}
+
+input SubscriptionPlanCreateInput {
+  store: StoreSettingRelateToOneForCreateInput
+  name: String
+  description: String
+  status: String
+  sortOrder: Int
+  priceCents: Int
+  billingInterval: String
+  percentOff: Int
+  itemScope: String
+  eligibleItems: MenuItemRelateToManyForCreateInput
+  extrasPolicy: String
+  dailyLimit: Int
+  cycleLimit: Int
+  minMinutesBetween: Int
+  subscriptions: SubscriptionRelateToManyForCreateInput
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+type SubscriptionCharge {
+  id: ID!
+  store: StoreSetting
+  subscription: Subscription
+  stripeInvoiceId: String
+  stripePaymentIntentId: String
+  status: String
+  amountCents: Int
+  currencyCode: String
+  billingReason: String
+  periodStart: DateTime
+  periodEnd: DateTime
+  paidAt: DateTime
+  refundedAmountCents: Int
+  refundedAt: DateTime
+  refundReference: String
+  hostedInvoiceUrl: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionChargeWhereUniqueInput {
+  id: ID
+  stripeInvoiceId: String
+}
+
+input SubscriptionChargeWhereInput {
+  AND: [SubscriptionChargeWhereInput!]
+  OR: [SubscriptionChargeWhereInput!]
+  NOT: [SubscriptionChargeWhereInput!]
+  id: IDFilter
+  store: StoreSettingWhereInput
+  subscription: SubscriptionWhereInput
+  stripeInvoiceId: StringFilter
+  stripePaymentIntentId: StringFilter
+  status: StringNullableFilter
+  amountCents: IntFilter
+  currencyCode: StringFilter
+  billingReason: StringFilter
+  periodStart: DateTimeNullableFilter
+  periodEnd: DateTimeNullableFilter
+  paidAt: DateTimeNullableFilter
+  refundedAmountCents: IntNullableFilter
+  refundedAt: DateTimeNullableFilter
+  refundReference: StringFilter
+  hostedInvoiceUrl: StringFilter
+  createdAt: DateTimeFilter
+  updatedAt: DateTimeFilter
+}
+
+input SubscriptionChargeOrderByInput {
+  id: OrderDirection
+  stripeInvoiceId: OrderDirection
+  stripePaymentIntentId: OrderDirection
+  status: OrderDirection
+  amountCents: OrderDirection
+  currencyCode: OrderDirection
+  billingReason: OrderDirection
+  periodStart: OrderDirection
+  periodEnd: OrderDirection
+  paidAt: OrderDirection
+  refundedAmountCents: OrderDirection
+  refundedAt: OrderDirection
+  refundReference: OrderDirection
+  hostedInvoiceUrl: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input SubscriptionChargeUpdateInput {
+  store: StoreSettingRelateToOneForUpdateInput
+  subscription: SubscriptionRelateToOneForUpdateInput
+  stripeInvoiceId: String
+  stripePaymentIntentId: String
+  status: String
+  amountCents: Int
+  currencyCode: String
+  billingReason: String
+  periodStart: DateTime
+  periodEnd: DateTime
+  paidAt: DateTime
+  refundedAmountCents: Int
+  refundedAt: DateTime
+  refundReference: String
+  hostedInvoiceUrl: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionRelateToOneForUpdateInput {
+  create: SubscriptionCreateInput
+  connect: SubscriptionWhereUniqueInput
+  disconnect: Boolean
+}
+
+input SubscriptionChargeUpdateArgs {
+  where: SubscriptionChargeWhereUniqueInput!
+  data: SubscriptionChargeUpdateInput!
+}
+
+input SubscriptionChargeCreateInput {
+  store: StoreSettingRelateToOneForCreateInput
+  subscription: SubscriptionRelateToOneForCreateInput
+  stripeInvoiceId: String
+  stripePaymentIntentId: String
+  status: String
+  amountCents: Int
+  currencyCode: String
+  billingReason: String
+  periodStart: DateTime
+  periodEnd: DateTime
+  paidAt: DateTime
+  refundedAmountCents: Int
+  refundedAt: DateTime
+  refundReference: String
+  hostedInvoiceUrl: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionRelateToOneForCreateInput {
+  create: SubscriptionCreateInput
+  connect: SubscriptionWhereUniqueInput
+}
+
+type SubscriptionRedemption {
+  id: ID!
+  store: StoreSetting
+  subscription: Subscription
+  order: CafeOrder
+  menuItem: MenuItem
+  itemName: String
+  unitPriceCents: Int
+  discountCents: Int
+  status: String
+  channel: String
+  storeDay: String
+  periodStart: DateTime
+  redeemedAt: DateTime
+  reversedAt: DateTime
+  reverseReason: String
+  recordedBy: User
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionRedemptionWhereUniqueInput {
+  id: ID
+}
+
+input SubscriptionRedemptionWhereInput {
+  AND: [SubscriptionRedemptionWhereInput!]
+  OR: [SubscriptionRedemptionWhereInput!]
+  NOT: [SubscriptionRedemptionWhereInput!]
+  id: IDFilter
+  store: StoreSettingWhereInput
+  subscription: SubscriptionWhereInput
+  order: CafeOrderWhereInput
+  menuItem: MenuItemWhereInput
+  itemName: StringFilter
+  unitPriceCents: IntFilter
+  discountCents: IntFilter
+  status: StringNullableFilter
+  channel: StringNullableFilter
+  storeDay: StringFilter
+  periodStart: DateTimeNullableFilter
+  redeemedAt: DateTimeFilter
+  reversedAt: DateTimeNullableFilter
+  reverseReason: StringFilter
+  recordedBy: UserWhereInput
+  createdAt: DateTimeFilter
+  updatedAt: DateTimeFilter
+}
+
+input SubscriptionRedemptionOrderByInput {
+  id: OrderDirection
+  itemName: OrderDirection
+  unitPriceCents: OrderDirection
+  discountCents: OrderDirection
+  status: OrderDirection
+  channel: OrderDirection
+  storeDay: OrderDirection
+  periodStart: OrderDirection
+  redeemedAt: OrderDirection
+  reversedAt: OrderDirection
+  reverseReason: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input SubscriptionRedemptionUpdateInput {
+  store: StoreSettingRelateToOneForUpdateInput
+  subscription: SubscriptionRelateToOneForUpdateInput
+  order: CafeOrderRelateToOneForUpdateInput
+  menuItem: MenuItemRelateToOneForUpdateInput
+  itemName: String
+  unitPriceCents: Int
+  discountCents: Int
+  status: String
+  channel: String
+  storeDay: String
+  periodStart: DateTime
+  redeemedAt: DateTime
+  reversedAt: DateTime
+  reverseReason: String
+  recordedBy: UserRelateToOneForUpdateInput
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input SubscriptionRedemptionUpdateArgs {
+  where: SubscriptionRedemptionWhereUniqueInput!
+  data: SubscriptionRedemptionUpdateInput!
+}
+
+input SubscriptionRedemptionCreateInput {
+  store: StoreSettingRelateToOneForCreateInput
+  subscription: SubscriptionRelateToOneForCreateInput
+  order: CafeOrderRelateToOneForCreateInput
+  menuItem: MenuItemRelateToOneForCreateInput
+  itemName: String
+  unitPriceCents: Int
+  discountCents: Int
+  status: String
+  channel: String
+  storeDay: String
+  periodStart: DateTime
+  redeemedAt: DateTime
+  reversedAt: DateTime
+  reverseReason: String
+  recordedBy: UserRelateToOneForCreateInput
   createdAt: DateTime
   updatedAt: DateTime
 }
@@ -4506,6 +5037,24 @@ type Mutation {
   updateSubscriptions(data: [SubscriptionUpdateArgs!]!): [Subscription]
   deleteSubscription(where: SubscriptionWhereUniqueInput!): Subscription
   deleteSubscriptions(where: [SubscriptionWhereUniqueInput!]!): [Subscription]
+  createSubscriptionPlan(data: SubscriptionPlanCreateInput!): SubscriptionPlan
+  createSubscriptionPlans(data: [SubscriptionPlanCreateInput!]!): [SubscriptionPlan]
+  updateSubscriptionPlan(where: SubscriptionPlanWhereUniqueInput!, data: SubscriptionPlanUpdateInput!): SubscriptionPlan
+  updateSubscriptionPlans(data: [SubscriptionPlanUpdateArgs!]!): [SubscriptionPlan]
+  deleteSubscriptionPlan(where: SubscriptionPlanWhereUniqueInput!): SubscriptionPlan
+  deleteSubscriptionPlans(where: [SubscriptionPlanWhereUniqueInput!]!): [SubscriptionPlan]
+  createSubscriptionCharge(data: SubscriptionChargeCreateInput!): SubscriptionCharge
+  createSubscriptionCharges(data: [SubscriptionChargeCreateInput!]!): [SubscriptionCharge]
+  updateSubscriptionCharge(where: SubscriptionChargeWhereUniqueInput!, data: SubscriptionChargeUpdateInput!): SubscriptionCharge
+  updateSubscriptionCharges(data: [SubscriptionChargeUpdateArgs!]!): [SubscriptionCharge]
+  deleteSubscriptionCharge(where: SubscriptionChargeWhereUniqueInput!): SubscriptionCharge
+  deleteSubscriptionCharges(where: [SubscriptionChargeWhereUniqueInput!]!): [SubscriptionCharge]
+  createSubscriptionRedemption(data: SubscriptionRedemptionCreateInput!): SubscriptionRedemption
+  createSubscriptionRedemptions(data: [SubscriptionRedemptionCreateInput!]!): [SubscriptionRedemption]
+  updateSubscriptionRedemption(where: SubscriptionRedemptionWhereUniqueInput!, data: SubscriptionRedemptionUpdateInput!): SubscriptionRedemption
+  updateSubscriptionRedemptions(data: [SubscriptionRedemptionUpdateArgs!]!): [SubscriptionRedemption]
+  deleteSubscriptionRedemption(where: SubscriptionRedemptionWhereUniqueInput!): SubscriptionRedemption
+  deleteSubscriptionRedemptions(where: [SubscriptionRedemptionWhereUniqueInput!]!): [SubscriptionRedemption]
   createPosOrder(data: PosOrderCreateInput!): PosOrder
   createPosOrders(data: [PosOrderCreateInput!]!): [PosOrder]
   updatePosOrder(where: PosOrderWhereUniqueInput!, data: PosOrderUpdateInput!): PosOrder
@@ -4580,7 +5129,7 @@ type Mutation {
   registerCoffeeCustomer(name: String!, email: String!, password: String!): Boolean!
   updateCoffeeCustomerProfile(name: String!, phone: String): Boolean!
   linkCoffeeCustomerLoyalty: Boolean!
-  createCafePickupOrder(customerName: String!, customerEmail: String, customerPhone: String, pickupName: String, requestedPickupMinutes: Int, specialInstructions: String, paymentMethod: String, orderSource: String, fulfillmentType: String, idempotencyKey: String, receiptKey: String, registerShiftId: ID, tipCents: Int, quoteFingerprint: String, externalCardReference: String, externalCardApproved: Boolean, cashTenderedCents: Int, redeemDrinkCredit: Boolean, items: [CafePickupOrderItemInput!]!): CafeOrderReceipt!
+  createCafePickupOrder(customerName: String!, customerEmail: String, customerPhone: String, pickupName: String, requestedPickupMinutes: Int, specialInstructions: String, paymentMethod: String, orderSource: String, fulfillmentType: String, idempotencyKey: String, receiptKey: String, registerShiftId: ID, tipCents: Int, quoteFingerprint: String, externalCardReference: String, externalCardApproved: Boolean, cashTenderedCents: Int, redeemDrinkCredit: Boolean, useSubscription: Boolean, subscriptionId: ID, items: [CafePickupOrderItemInput!]!): CafeOrderReceipt!
   updateCafeOrderStatus(orderId: ID!, status: String!): CoffeeOrderStatusReceipt
   updateCafeOrderItemStatus(orderItemId: ID!, status: String!, expectedStatus: String!, idempotencyKey: String!): CoffeeKdsCommandReceipt!
   updateCateringOrderStatus(cateringOrderId: ID!, status: String!): CateringOrder
@@ -4588,6 +5137,12 @@ type Mutation {
   adjustCoffeeLoyaltyAccount(accountId: ID!, pointsDelta: Int, drinkCreditsDelta: Int, status: String, tier: String, note: String!, idempotencyKey: String!): LoyaltyAccount
   cancelCoffeePurchaseOrder(purchaseOrderId: ID!, reason: String): PurchaseOrder!
   updateSubscriptionStatus(subscriptionId: ID!, status: String!): Subscription
+  startCafeSubscriptionCheckout(planId: ID!, expectedPriceCents: Int!, returnUrl: String!, idempotencyKey: String!): CafeSubscriptionCheckout!
+  confirmCafeSubscription: CafeMembership
+  cancelCafeSubscription(resume: Boolean, idempotencyKey: String!): CafeMembership
+  setCafeSubscriptionsEnabled(enabled: Boolean!): CafeSubscriptionProgram!
+  saveCafeSubscriptionPlan(planId: ID, name: String!, description: String, status: String!, priceCents: Int!, billingInterval: String!, percentOff: Int!, itemScope: String!, eligibleItemIds: [ID!], extrasPolicy: String!, dailyLimit: Int, cycleLimit: Int, minMinutesBetween: Int, sortOrder: Int): SubscriptionPlan!
+  manageCafeSubscription(subscriptionId: ID!, action: String!, idempotencyKey: String!): Subscription
   updatePosOrderStatus(posOrderId: ID!, status: String!): PosOrder
   applyCafeLoyalty(orderId: ID!, secretKey: String, customerEmail: String!, customerName: String, customerPhone: String, redeemDrinkCredit: Boolean): CafeLoyaltyProjection
   initiateCafePaymentSession(orderId: ID!, secretKey: String, paymentProvider: String!, idempotencyKey: String, returnUrl: String): CafePaymentSessionResult
@@ -4708,6 +5263,15 @@ type Query {
   subscription(where: SubscriptionWhereUniqueInput!): Subscription
   subscriptions(where: SubscriptionWhereInput! = {}, orderBy: [SubscriptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionWhereUniqueInput): [Subscription!]
   subscriptionsCount(where: SubscriptionWhereInput! = {}): Int
+  subscriptionPlan(where: SubscriptionPlanWhereUniqueInput!): SubscriptionPlan
+  subscriptionPlans(where: SubscriptionPlanWhereInput! = {}, orderBy: [SubscriptionPlanOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionPlanWhereUniqueInput): [SubscriptionPlan!]
+  subscriptionPlansCount(where: SubscriptionPlanWhereInput! = {}): Int
+  subscriptionCharge(where: SubscriptionChargeWhereUniqueInput!): SubscriptionCharge
+  subscriptionCharges(where: SubscriptionChargeWhereInput! = {}, orderBy: [SubscriptionChargeOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionChargeWhereUniqueInput): [SubscriptionCharge!]
+  subscriptionChargesCount(where: SubscriptionChargeWhereInput! = {}): Int
+  subscriptionRedemption(where: SubscriptionRedemptionWhereUniqueInput!): SubscriptionRedemption
+  subscriptionRedemptions(where: SubscriptionRedemptionWhereInput! = {}, orderBy: [SubscriptionRedemptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SubscriptionRedemptionWhereUniqueInput): [SubscriptionRedemption!]
+  subscriptionRedemptionsCount(where: SubscriptionRedemptionWhereInput! = {}): Int
   posOrder(where: PosOrderWhereUniqueInput!): PosOrder
   posOrders(where: PosOrderWhereInput! = {}, orderBy: [PosOrderOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosOrderWhereUniqueInput): [PosOrder!]
   posOrdersCount(where: PosOrderWhereInput! = {}): Int
@@ -4749,6 +5313,10 @@ type Query {
   confirmCafeGiftCardOrder(giftCardId: ID!, token: String!): CafeGiftCardOrder!
   getCafeGiftCards(search: String): CafeGiftCardList!
   lookupCafeGiftCard(code: String!): CafeGiftCardView!
+  getCafeMembershipPlans: CafeMembershipOffer!
+  getCafeMembership: CafeMembership
+  getCafeSubscriptionProgram(checkWebhook: Boolean): CafeSubscriptionProgram!
+  lookupCafeSubscribers(search: String!): [CafeSubscriberMatch!]!
   getCafeOrder(orderId: ID!, secretKey: String): CafeOrderProjection
   getCafeLoyaltyAccount(email: String!, orderId: ID, secretKey: String): CafeLoyaltyProjection
   getCoffeeKdsRecoveryScope: CoffeeKdsRecoveryScope
@@ -4761,7 +5329,7 @@ type Query {
   getCoffeeMenuManager(search: String, categoryId: ID, cursor: String, limit: Int = 50): CoffeeManagedMenuProjection!
   getCoffeeMenuInventoryOptions(search: String, limit: Int = 25): CoffeeMenuInventoryOptions!
   getCoffeePosRegister(search: String, categoryId: ID, cursor: String, limit: Int = 48): CoffeePosProjection!
-  quoteCafeOrder(items: [CafePickupOrderItemInput!]!, tipCents: Int, requestedPickupMinutes: Int, redeemDrinkCredit: Boolean): CafeOrderQuote!
+  quoteCafeOrder(items: [CafePickupOrderItemInput!]!, tipCents: Int, requestedPickupMinutes: Int, redeemDrinkCredit: Boolean, useSubscription: Boolean, subscriptionId: ID): CafeOrderQuote!
   getCoffeeReports(period: String, startDate: String, endDate: String, lowStockPage: Int): CoffeeReportsProjection!
   getCoffeeOperations(receiptCursor: String, purchaseSupplierSearch: String, purchaseSupplierCursor: String, purchaseInventorySearch: String, purchaseInventoryCursor: String, inventoryWasteSearch: String, inventoryWasteCursor: String, prepBatchSearch: String, prepBatchCursor: String, recipeSearch: String, recipeCursor: String, staffSearch: String, staffCursor: String, shiftCursor: String): CoffeeOperationsProjection!
 }
@@ -5000,6 +5568,7 @@ type CoffeeStorefrontSettings {
   weeklyHours: JSON
   pickupLeadTimeMinutes: Int
   onlinePayment: Boolean!
+  membershipOffered: Boolean!
 }
 
 type CoffeeOnboardingResult {
@@ -5041,6 +5610,92 @@ type CafeGiftCardOptions {
   online: Boolean!
   amounts: [Int!]!
   currencyCode: String!
+}
+
+type CafeMembershipPlan {
+  id: ID!
+  name: String!
+  description: String!
+  priceCents: Int!
+  billingInterval: String!
+  benefits: [String!]!
+  billing: [String!]!
+}
+
+type CafeMembershipOffer {
+  enabled: Boolean!
+  currencyCode: String!
+  plans: [CafeMembershipPlan!]!
+}
+
+type CafeMembershipCharge {
+  id: ID!
+  status: String!
+  amountCents: Int!
+  refundedAmountCents: Int!
+  paidAt: String
+  periodStart: String
+  periodEnd: String
+}
+
+type CafeMembership {
+  id: ID!
+  subscriptionNumber: String!
+  status: String!
+  planName: String!
+  priceCents: Int!
+  billingInterval: String!
+  currencyCode: String!
+  timezone: String!
+  memberCode: String
+  entitled: Boolean!
+  startedAt: String
+  currentPeriodEnd: String
+  renewsAt: String
+  cancelAtPeriodEnd: Boolean!
+  cancelledAt: String
+  benefits: [String!]!
+  billing: [String!]!
+  usedToday: Int!
+  remainingToday: Int
+  usedThisPeriod: Int!
+  remainingThisPeriod: Int
+  waitMinutes: Int!
+  payNowUrl: String
+  charges: [CafeMembershipCharge!]!
+}
+
+type CafeSubscriptionCheckout {
+  checkoutUrl: String!
+}
+
+type CafeSubscriptionProgram {
+  enabled: Boolean!
+  billingReady: Boolean!
+  plansOnSale: Int!
+  planCount: Int!
+  liveMembers: Int!
+  pastDueMembers: Int!
+  canEnable: Boolean!
+  blockers: [String!]!
+  webhook: String!
+  missingEvents: [String!]!
+  currencyCode: String!
+  timezone: String!
+}
+
+type CafeSubscriberMatch {
+  subscriptionId: ID!
+  memberName: String!
+  memberEmail: String!
+  planName: String!
+  status: String!
+  entitled: Boolean!
+  summary: String!
+  note: String!
+  remainingToday: Int
+  remainingThisPeriod: Int
+  waitMinutes: Int!
 }
 
 type CafeGiftCardCheckout {
@@ -5244,6 +5899,7 @@ type CafeOrderProjection {
   tax: Int!
   tip: Int
   discount: Int
+  discountLabel: String
   total: Int!
   currencyCode: String!
   specialInstructions: String
@@ -5431,6 +6087,7 @@ type CoffeeRegisterShiftProjection {
 
 type CoffeePosProjection {
   operatorId: ID!
+  membershipsInUse: Boolean!
   storeId: ID!
   items: [CoffeeMenuItemProjection!]!
   hasMore: Boolean!
@@ -5448,6 +6105,18 @@ type CafeOrderQuoteLine {
   lineTotal: Int!
 }
 
+type CafeOrderQuoteMembership {
+  subscriptionId: ID!
+  planName: String!
+  entitled: Boolean!
+  applied: Boolean!
+  discount: Int!
+  drinks: Int!
+  remainingToday: Int
+  remainingThisPeriod: Int
+  note: String!
+}
+
 type CafeOrderQuote {
   subtotal: Int!
   tax: Int!
@@ -5456,6 +6125,7 @@ type CafeOrderQuote {
   discount: Int!
   drinkCredits: Int!
   drinkCreditValue: Int!
+  membership: CafeOrderQuoteMembership
   currencyCode: String!
   quoteFingerprint: String!
   estimatedPickupMinutes: Int!

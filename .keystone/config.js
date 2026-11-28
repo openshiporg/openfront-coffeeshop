@@ -39,8 +39,8 @@ function requiredRelationship(ref, fieldName, targetModel, access, hooks) {
     ...access ? { access } : {},
     ...hooks ? { hooks } : {},
     db: {
-      extendPrismaSchema(field) {
-        return field.replace(new RegExp(`(\\b${escapedField}\\s+${escapedModel})\\?`), "$1").replace(new RegExp(`(\\b${escapedField}Id\\s+String)\\?`), "$1");
+      extendPrismaSchema(field2) {
+        return field2.replace(new RegExp(`(\\b${escapedField}\\s+${escapedModel})\\?`), "$1").replace(new RegExp(`(\\b${escapedField}Id\\s+String)\\?`), "$1");
       }
     }
   });
@@ -238,7 +238,11 @@ var init_CateringOrder = __esm({
     eventFact = { access: { update: eventFactsEditable }, ui: fieldModeFor(eventFactsEditable) };
     CateringOrder = (0, import_core3.list)({
       access: { operation: { query: permissions.canReadOrders, create: permissions.canManageOrders, update: permissions.canManageOrders, delete: import_access4.denyAll } },
-      ui: { listView: { initialColumns: ["cateringNumber", "customerName", "status", "eventAt"] } },
+      ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageOrders(args),
+        listView: { initialColumns: ["cateringNumber", "customerName", "status", "eventAt"] }
+      },
       fields: {
         cateringNumber: (0, import_fields5.text)({ isIndexed: "unique", validation: { isRequired: true }, access: { update: () => false }, ui: { itemView: { fieldMode: "read" } } }),
         store: requiredStoreRelationship("StoreSetting.cateringOrders", { update: () => false }),
@@ -258,7 +262,7 @@ var init_CateringOrder = __esm({
 });
 
 // features/keystone/models/Subscription.ts
-var import_core4, import_access6, import_fields6, fixedAfterCreate, readOnlyInItemView, commandOnly, commandOnlyUi, Subscription;
+var import_core4, import_access6, import_fields6, readOnly, readOnlyUi, field, Subscription;
 var init_Subscription = __esm({
   "features/keystone/models/Subscription.ts"() {
     "use strict";
@@ -268,35 +272,70 @@ var init_Subscription = __esm({
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    fixedAfterCreate = { update: () => false };
-    readOnlyInItemView = { itemView: { fieldMode: "read" } };
-    commandOnly = { create: () => false, update: () => false };
-    commandOnlyUi = { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } };
+    readOnly = { create: () => false, update: () => false };
+    readOnlyUi = { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } };
+    field = { access: readOnly, ui: readOnlyUi };
     Subscription = (0, import_core4.list)({
-      access: { operation: { query: permissions.canReadLoyalty, create: permissions.canManageLoyalty, update: permissions.canManageLoyalty, delete: import_access6.denyAll } },
-      ui: { listView: { initialColumns: ["subscriptionNumber", "loyaltyAccount", "status", "planName"] } },
+      access: { operation: { query: permissions.canReadLoyalty, create: import_access6.denyAll, update: import_access6.denyAll, delete: import_access6.denyAll } },
+      ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["subscriptionNumber", "customerName", "status", "planName", "currentPeriodEnd"] } },
       fields: {
-        subscriptionNumber: (0, import_fields6.text)({ isIndexed: "unique", validation: { isRequired: true }, access: fixedAfterCreate, ui: readOnlyInItemView }),
-        store: requiredStoreRelationship("StoreSetting.subscriptions", fixedAfterCreate),
-        loyaltyAccount: (0, import_fields6.relationship)({ ref: "LoyaltyAccount", access: fixedAfterCreate, ui: readOnlyInItemView }),
-        status: (0, import_fields6.select)({ type: "string", access: commandOnly, ui: commandOnlyUi, options: [{ label: "Trialing", value: "trialing" }, { label: "Active", value: "active" }, { label: "Paused", value: "paused" }, { label: "Cancelled", value: "cancelled" }], defaultValue: "trialing" }),
-        planName: (0, import_fields6.text)({ validation: { isRequired: true }, access: fixedAfterCreate, ui: readOnlyInItemView }),
-        billingInterval: (0, import_fields6.select)({ type: "string", access: fixedAfterCreate, ui: readOnlyInItemView, options: [{ label: "Weekly", value: "weekly" }, { label: "Monthly", value: "monthly" }], defaultValue: "monthly" }),
-        priceCents: (0, import_fields6.integer)({ defaultValue: 0, validation: { min: 0 }, access: fixedAfterCreate, ui: readOnlyInItemView }),
-        startsAt: (0, import_fields6.timestamp)({ access: fixedAfterCreate, ui: readOnlyInItemView }),
-        renewsAt: (0, import_fields6.timestamp)({ access: fixedAfterCreate, ui: readOnlyInItemView }),
-        cancelledAt: (0, import_fields6.timestamp)({ access: commandOnly, ui: commandOnlyUi }),
-        metadata: (0, import_fields6.json)({ access: fixedAfterCreate, ui: readOnlyInItemView }),
+        subscriptionNumber: (0, import_fields6.text)({ isIndexed: "unique", validation: { isRequired: true }, ...field }),
+        store: requiredStoreRelationship("StoreSetting.subscriptions", readOnly),
+        plan: (0, import_fields6.relationship)({ ref: "SubscriptionPlan.subscriptions", ...field }),
+        customer: (0, import_fields6.relationship)({ ref: "User.subscriptions", ...field }),
+        // Name and email as they were when the member joined, so staff who cannot read user records still see who this is.
+        customerName: (0, import_fields6.text)({ ...field }),
+        customerEmail: (0, import_fields6.text)({ isIndexed: true, ...field }),
+        loyaltyAccount: (0, import_fields6.relationship)({ ref: "LoyaltyAccount", ...field }),
+        status: (0, import_fields6.select)({
+          type: "string",
+          ...field,
+          options: [
+            { label: "Checkout started", value: "incomplete" },
+            { label: "Active", value: "active" },
+            { label: "Payment failed", value: "past_due" },
+            { label: "Cancelled", value: "cancelled" },
+            { label: "Checkout not finished", value: "expired" },
+            // Earlier hand-kept records only.
+            { label: "Trialing", value: "trialing" },
+            { label: "Paused", value: "paused" }
+          ],
+          defaultValue: "incomplete"
+        }),
+        memberCode: (0, import_fields6.text)({ isIndexed: "unique", db: { isNullable: true }, ...field }),
+        // The price and interval the member accepted; Stripe charges exactly this until they cancel.
+        planName: (0, import_fields6.text)({ validation: { isRequired: true }, ...field }),
+        billingInterval: (0, import_fields6.select)({ type: "string", ...field, options: [{ label: "Weekly", value: "weekly" }, { label: "Monthly", value: "monthly" }], defaultValue: "monthly" }),
+        priceCents: (0, import_fields6.integer)({ defaultValue: 0, validation: { min: 0 }, ...field }),
+        acceptedTerms: (0, import_fields6.json)({ ...field }),
+        // Terms in force for the paid period below; refreshed from the plan each time a new period is paid.
+        termsSnapshot: (0, import_fields6.json)({ ...field }),
+        startsAt: (0, import_fields6.timestamp)({ ...field }),
+        currentPeriodStart: (0, import_fields6.timestamp)({ ...field }),
+        currentPeriodEnd: (0, import_fields6.timestamp)({ ...field }),
+        cancelAtPeriodEnd: (0, import_fields6.checkbox)({ defaultValue: false, ...field }),
+        renewsAt: (0, import_fields6.timestamp)({ ...field }),
+        cancelledAt: (0, import_fields6.timestamp)({ ...field }),
+        stripeCustomerId: (0, import_fields6.text)({ isIndexed: true, access: { ...readOnly, read: permissions.canManagePayments }, ui: readOnlyUi }),
+        stripeSubscriptionId: (0, import_fields6.text)({ isIndexed: "unique", db: { isNullable: true }, access: { ...readOnly, read: permissions.canManagePayments }, ui: readOnlyUi }),
+        checkoutSessionId: (0, import_fields6.text)({ isIndexed: true, access: { ...readOnly, read: permissions.canManagePayments }, ui: readOnlyUi }),
+        checkoutKey: (0, import_fields6.text)({ isIndexed: "unique", db: { isNullable: true }, access: { ...readOnly, read: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } } }),
+        // Stripe's hosted invoice page while a renewal is unpaid; empty otherwise.
+        paymentProblemUrl: (0, import_fields6.text)({ access: { ...readOnly, read: permissions.canManagePayments }, ui: readOnlyUi }),
+        lastReconciledAt: (0, import_fields6.timestamp)({ ...field }),
+        charges: (0, import_fields6.relationship)({ ref: "SubscriptionCharge.subscription", many: true, ...field }),
+        redemptions: (0, import_fields6.relationship)({ ref: "SubscriptionRedemption.subscription", many: true, ...field }),
+        metadata: (0, import_fields6.json)({ ...field }),
         ...trackingFields
       }
     });
   }
 });
 
-// features/keystone/models/PosOrder.ts
-var import_core5, import_access8, import_fields7, PosOrder;
-var init_PosOrder = __esm({
-  "features/keystone/models/PosOrder.ts"() {
+// features/keystone/models/SubscriptionPlan.ts
+var import_core5, import_access8, import_fields7, SubscriptionPlan;
+var init_SubscriptionPlan = __esm({
+  "features/keystone/models/SubscriptionPlan.ts"() {
     "use strict";
     import_core5 = require("@keystone-6/core");
     import_access8 = require("@keystone-6/core/access");
@@ -304,13 +343,129 @@ var init_PosOrder = __esm({
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    PosOrder = (0, import_core5.list)({
+    SubscriptionPlan = (0, import_core5.list)({
+      access: { operation: { query: permissions.canReadLoyalty, create: import_access8.denyAll, update: import_access8.denyAll, delete: import_access8.denyAll } },
+      ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["name", "status", "priceCents", "billingInterval", "percentOff"] } },
+      fields: {
+        store: requiredStoreRelationship("StoreSetting.subscriptionPlans"),
+        name: (0, import_fields7.text)({ validation: { isRequired: true } }),
+        description: (0, import_fields7.text)({ ui: { displayMode: "textarea", description: "One or two lines shown to customers under the plan name" } }),
+        status: (0, import_fields7.select)({
+          type: "string",
+          options: [{ label: "Draft", value: "draft" }, { label: "On sale", value: "active" }, { label: "Closed to new members", value: "archived" }],
+          defaultValue: "draft"
+        }),
+        sortOrder: (0, import_fields7.integer)({ defaultValue: 0 }),
+        priceCents: (0, import_fields7.integer)({ validation: { isRequired: true, min: 0 }, ui: { description: "Charged every billing period, in cents" } }),
+        billingInterval: (0, import_fields7.select)({ type: "string", options: [{ label: "Weekly", value: "weekly" }, { label: "Monthly", value: "monthly" }], defaultValue: "monthly" }),
+        percentOff: (0, import_fields7.integer)({ defaultValue: 100, validation: { min: 1, max: 100 }, ui: { description: "100 means the drink is included" } }),
+        itemScope: (0, import_fields7.select)({ type: "string", options: [{ label: "All drinks", value: "all_drinks" }, { label: "Chosen items", value: "selected_items" }], defaultValue: "all_drinks" }),
+        eligibleItems: (0, import_fields7.relationship)({ ref: "MenuItem", many: true }),
+        extrasPolicy: (0, import_fields7.select)({ type: "string", options: [{ label: "Covered like the drink", value: "included" }, { label: "Charged at menu price", value: "charged" }], defaultValue: "charged" }),
+        dailyLimit: (0, import_fields7.integer)({ validation: { min: 1 } }),
+        cycleLimit: (0, import_fields7.integer)({ validation: { min: 1 } }),
+        minMinutesBetween: (0, import_fields7.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        subscriptions: (0, import_fields7.relationship)({ ref: "Subscription.plan", many: true }),
+        ...trackingFields
+      }
+    });
+  }
+});
+
+// features/keystone/models/SubscriptionCharge.ts
+var import_core6, import_access10, import_fields8, SubscriptionCharge;
+var init_SubscriptionCharge = __esm({
+  "features/keystone/models/SubscriptionCharge.ts"() {
+    "use strict";
+    import_core6 = require("@keystone-6/core");
+    import_access10 = require("@keystone-6/core/access");
+    import_fields8 = require("@keystone-6/core/fields");
+    init_access();
+    init_requiredRelationship();
+    init_trackingFields();
+    SubscriptionCharge = (0, import_core6.list)({
+      access: { operation: { query: permissions.canReadLoyalty, create: import_access10.denyAll, update: import_access10.denyAll, delete: import_access10.denyAll } },
+      ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["subscription", "status", "amountCents", "periodStart", "periodEnd"] } },
+      fields: {
+        store: requiredStoreRelationship("StoreSetting.subscriptionCharges"),
+        subscription: (0, import_fields8.relationship)({ ref: "Subscription.charges" }),
+        stripeInvoiceId: (0, import_fields8.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        stripePaymentIntentId: (0, import_fields8.text)({ isIndexed: true, access: { read: permissions.canManagePayments } }),
+        status: (0, import_fields8.select)({
+          type: "string",
+          options: [{ label: "Paid", value: "paid" }, { label: "Payment failed", value: "failed" }, { label: "Awaiting payment", value: "open" }, { label: "Voided", value: "void" }, { label: "Refunded", value: "refunded" }],
+          defaultValue: "open"
+        }),
+        amountCents: (0, import_fields8.integer)({ validation: { isRequired: true, min: 0 } }),
+        currencyCode: (0, import_fields8.text)({ defaultValue: "USD" }),
+        billingReason: (0, import_fields8.text)(),
+        periodStart: (0, import_fields8.timestamp)(),
+        periodEnd: (0, import_fields8.timestamp)(),
+        paidAt: (0, import_fields8.timestamp)(),
+        refundedAmountCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        refundedAt: (0, import_fields8.timestamp)(),
+        refundReference: (0, import_fields8.text)(),
+        hostedInvoiceUrl: (0, import_fields8.text)({ access: { read: permissions.canManagePayments } }),
+        ...trackingFields
+      }
+    });
+  }
+});
+
+// features/keystone/models/SubscriptionRedemption.ts
+var import_core7, import_access12, import_fields9, SubscriptionRedemption;
+var init_SubscriptionRedemption = __esm({
+  "features/keystone/models/SubscriptionRedemption.ts"() {
+    "use strict";
+    import_core7 = require("@keystone-6/core");
+    import_access12 = require("@keystone-6/core/access");
+    import_fields9 = require("@keystone-6/core/fields");
+    init_access();
+    init_requiredRelationship();
+    init_trackingFields();
+    SubscriptionRedemption = (0, import_core7.list)({
+      access: { operation: { query: permissions.canReadLoyalty, create: import_access12.denyAll, update: import_access12.denyAll, delete: import_access12.denyAll } },
+      ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["subscription", "itemName", "discountCents", "status", "redeemedAt"] } },
+      fields: {
+        store: requiredStoreRelationship("StoreSetting.subscriptionRedemptions"),
+        subscription: (0, import_fields9.relationship)({ ref: "Subscription.redemptions" }),
+        order: (0, import_fields9.relationship)({ ref: "CafeOrder.subscriptionRedemptions" }),
+        menuItem: (0, import_fields9.relationship)({ ref: "MenuItem" }),
+        itemName: (0, import_fields9.text)(),
+        unitPriceCents: (0, import_fields9.integer)({ validation: { isRequired: true, min: 0 } }),
+        discountCents: (0, import_fields9.integer)({ validation: { isRequired: true, min: 0 } }),
+        status: (0, import_fields9.select)({ type: "string", options: [{ label: "Redeemed", value: "redeemed" }, { label: "Given back", value: "reversed" }], defaultValue: "redeemed" }),
+        channel: (0, import_fields9.select)({ type: "string", options: [{ label: "Online", value: "online" }, { label: "Counter", value: "pos" }], defaultValue: "online" }),
+        storeDay: (0, import_fields9.text)({ isIndexed: true, ui: { description: "Store calendar day (YYYY-MM-DD) the daily limit counts against" } }),
+        periodStart: (0, import_fields9.timestamp)({ ui: { description: "Start of the paid billing period the period limit counts against" } }),
+        redeemedAt: (0, import_fields9.timestamp)({ validation: { isRequired: true }, defaultValue: { kind: "now" } }),
+        reversedAt: (0, import_fields9.timestamp)(),
+        reverseReason: (0, import_fields9.text)(),
+        recordedBy: (0, import_fields9.relationship)({ ref: "User" }),
+        ...trackingFields
+      }
+    });
+  }
+});
+
+// features/keystone/models/PosOrder.ts
+var import_core8, import_access14, import_fields10, PosOrder;
+var init_PosOrder = __esm({
+  "features/keystone/models/PosOrder.ts"() {
+    "use strict";
+    import_core8 = require("@keystone-6/core");
+    import_access14 = require("@keystone-6/core/access");
+    import_fields10 = require("@keystone-6/core/fields");
+    init_access();
+    init_requiredRelationship();
+    init_trackingFields();
+    PosOrder = (0, import_core8.list)({
       access: {
         operation: {
           query: permissions.canReadOrders,
-          create: import_access8.denyAll,
-          update: import_access8.denyAll,
-          delete: import_access8.denyAll
+          create: import_access14.denyAll,
+          update: import_access14.denyAll,
+          delete: import_access14.denyAll
         }
       },
       ui: {
@@ -320,13 +475,13 @@ var init_PosOrder = __esm({
         listView: { initialColumns: ["receiptNumber", "status", "registerShift", "cashier", "totalCents"] }
       },
       fields: {
-        receiptNumber: (0, import_fields7.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        receiptNumber: (0, import_fields10.text)({ isIndexed: "unique", validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.posOrders"),
-        cafeOrder: (0, import_fields7.relationship)({ ref: "CafeOrder" }),
-        cashier: (0, import_fields7.relationship)({ ref: "User" }),
-        registerShift: (0, import_fields7.relationship)({ ref: "RegisterShift.posOrders" }),
-        registerName: (0, import_fields7.text)(),
-        status: (0, import_fields7.select)({
+        cafeOrder: (0, import_fields10.relationship)({ ref: "CafeOrder" }),
+        cashier: (0, import_fields10.relationship)({ ref: "User" }),
+        registerShift: (0, import_fields10.relationship)({ ref: "RegisterShift.posOrders" }),
+        registerName: (0, import_fields10.text)(),
+        status: (0, import_fields10.select)({
           type: "string",
           options: [
             { label: "Open", value: "open" },
@@ -336,13 +491,13 @@ var init_PosOrder = __esm({
           ],
           defaultValue: "open"
         }),
-        subtotalCents: (0, import_fields7.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        taxCents: (0, import_fields7.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        tipCents: (0, import_fields7.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        totalCents: (0, import_fields7.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        closedAt: (0, import_fields7.timestamp)(),
+        subtotalCents: (0, import_fields10.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        taxCents: (0, import_fields10.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        tipCents: (0, import_fields10.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        totalCents: (0, import_fields10.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        closedAt: (0, import_fields10.timestamp)(),
         /** Tender evidence (cash, or operator-attested external terminal reference). Not processor proof. */
-        metadata: (0, import_fields7.json)({ access: { read: permissions.canReadPayments } }),
+        metadata: (0, import_fields10.json)({ access: { read: permissions.canReadPayments } }),
         ...trackingFields
       }
     });
@@ -350,156 +505,9 @@ var init_PosOrder = __esm({
 });
 
 // features/keystone/models/RegisterShift.ts
-var import_core6, import_access10, import_fields8, RegisterShift;
+var import_core9, import_access16, import_fields11, RegisterShift;
 var init_RegisterShift = __esm({
   "features/keystone/models/RegisterShift.ts"() {
-    "use strict";
-    import_core6 = require("@keystone-6/core");
-    import_access10 = require("@keystone-6/core/access");
-    import_fields8 = require("@keystone-6/core/fields");
-    init_access();
-    init_requiredRelationship();
-    init_trackingFields();
-    RegisterShift = (0, import_core6.list)({
-      access: {
-        operation: {
-          query: ({ session }) => permissions.canReadPayments({ session }) || permissions.canReadOrders({ session }),
-          create: import_access10.denyAll,
-          update: import_access10.denyAll,
-          delete: import_access10.denyAll
-        }
-      },
-      ui: {
-        hideCreate: true,
-        hideDelete: true,
-        itemView: { defaultFieldMode: "read" },
-        listView: { initialColumns: ["shiftNumber", "registerName", "status", "openedBy", "openedAt"] }
-      },
-      fields: {
-        idempotencyKey: (0, import_fields8.text)({ isIndexed: "unique", validation: { isRequired: true }, isFilterable: false, isOrderable: false, access: { read: permissions.canManagePayments } }),
-        closeIdempotencyKey: (0, import_fields8.text)({ isIndexed: "unique", db: { isNullable: true }, isFilterable: false, isOrderable: false, access: { read: permissions.canManagePayments } }),
-        shiftNumber: (0, import_fields8.text)({ isIndexed: "unique", validation: { isRequired: true } }),
-        store: requiredStoreRelationship("StoreSetting.registerShifts"),
-        registerName: (0, import_fields8.text)({ validation: { isRequired: true } }),
-        status: (0, import_fields8.select)({
-          type: "string",
-          options: [
-            { label: "Open", value: "open" },
-            { label: "Closed", value: "closed" }
-          ],
-          defaultValue: "open"
-        }),
-        openingCashCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        cashSalesCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        cashRefundsCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        cardSalesCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        cardRefundsCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        tipsCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        payInsCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        payOutsCents: (0, import_fields8.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        expectedCashCents: (0, import_fields8.integer)({ defaultValue: 0 }),
-        countedCashCents: (0, import_fields8.integer)({ db: { isNullable: true } }),
-        cashVarianceCents: (0, import_fields8.integer)({ db: { isNullable: true } }),
-        openedBy: (0, import_fields8.relationship)({ ref: "User" }),
-        closedBy: (0, import_fields8.relationship)({ ref: "User" }),
-        openedAt: (0, import_fields8.timestamp)({ defaultValue: { kind: "now" } }),
-        closedAt: (0, import_fields8.timestamp)(),
-        posOrders: (0, import_fields8.relationship)({ ref: "PosOrder.registerShift", many: true }),
-        payments: (0, import_fields8.relationship)({ ref: "Payment.registerShift", many: true }),
-        cashMovements: (0, import_fields8.relationship)({ ref: "CashMovement.registerShift", many: true }),
-        ...trackingFields
-      }
-    });
-  }
-});
-
-// features/keystone/models/CashMovement.ts
-var import_core7, import_access12, import_fields9, CashMovement;
-var init_CashMovement = __esm({
-  "features/keystone/models/CashMovement.ts"() {
-    "use strict";
-    import_core7 = require("@keystone-6/core");
-    import_access12 = require("@keystone-6/core/access");
-    import_fields9 = require("@keystone-6/core/fields");
-    init_access();
-    init_requiredRelationship();
-    init_trackingFields();
-    CashMovement = (0, import_core7.list)({
-      access: {
-        operation: {
-          query: permissions.canReadPayments,
-          create: import_access12.denyAll,
-          update: import_access12.denyAll,
-          delete: import_access12.denyAll
-        }
-      },
-      ui: {
-        hideCreate: true,
-        hideDelete: true,
-        itemView: { defaultFieldMode: "read" },
-        listView: { initialColumns: ["movementNumber", "registerShift", "type", "amountCents", "recordedAt"] }
-      },
-      fields: {
-        idempotencyKey: (0, import_fields9.text)({ isIndexed: "unique", validation: { isRequired: true }, isFilterable: false, isOrderable: false, access: { read: permissions.canManagePayments } }),
-        movementNumber: (0, import_fields9.text)({ isIndexed: "unique", validation: { isRequired: true } }),
-        store: requiredStoreRelationship("StoreSetting.cashMovements"),
-        type: (0, import_fields9.select)({
-          type: "string",
-          options: [
-            { label: "Pay in", value: "pay_in" },
-            { label: "Pay out", value: "pay_out" },
-            { label: "Cash drop", value: "cash_drop" }
-          ],
-          validation: { isRequired: true }
-        }),
-        amountCents: (0, import_fields9.integer)({ validation: { isRequired: true, min: 1 } }),
-        reason: (0, import_fields9.text)({ validation: { isRequired: true } }),
-        registerShift: (0, import_fields9.relationship)({ ref: "RegisterShift.cashMovements" }),
-        recordedBy: (0, import_fields9.relationship)({ ref: "User" }),
-        recordedAt: (0, import_fields9.timestamp)({ defaultValue: { kind: "now" } }),
-        ...trackingFields
-      }
-    });
-  }
-});
-
-// features/keystone/models/StaffShift.ts
-var import_core8, import_access14, import_fields10, StaffShift;
-var init_StaffShift = __esm({
-  "features/keystone/models/StaffShift.ts"() {
-    "use strict";
-    import_core8 = require("@keystone-6/core");
-    import_access14 = require("@keystone-6/core/access");
-    import_fields10 = require("@keystone-6/core/fields");
-    init_access();
-    init_requiredRelationship();
-    init_trackingFields();
-    StaffShift = (0, import_core8.list)({
-      access: { operation: { query: permissions.canManageSettings, create: import_access14.denyAll, update: import_access14.denyAll, delete: import_access14.denyAll } },
-      ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["shiftNumber", "staff", "role", "status"] } },
-      fields: {
-        idempotencyKey: (0, import_fields10.text)({ isIndexed: "unique", validation: { isRequired: true }, access: { read: permissions.canManageSettings } }),
-        shiftNumber: (0, import_fields10.text)({ isIndexed: "unique", validation: { isRequired: true } }),
-        store: requiredStoreRelationship("StoreSetting.staffShifts"),
-        staff: (0, import_fields10.relationship)({ ref: "User" }),
-        role: (0, import_fields10.select)({ type: "string", options: [{ label: "Barista", value: "barista" }, { label: "Shift Lead", value: "shift_lead" }, { label: "Kitchen", value: "kitchen" }, { label: "Manager", value: "manager" }], defaultValue: "barista" }),
-        status: (0, import_fields10.select)({ type: "string", access: { update: () => false }, options: [{ label: "Scheduled", value: "scheduled" }, { label: "Clocked In", value: "clocked_in" }, { label: "Completed", value: "completed" }, { label: "Missed", value: "missed" }], defaultValue: "scheduled" }),
-        startsAt: (0, import_fields10.timestamp)(),
-        endsAt: (0, import_fields10.timestamp)(),
-        clockInAt: (0, import_fields10.timestamp)(),
-        clockOutAt: (0, import_fields10.timestamp)(),
-        notes: (0, import_fields10.text)({ ui: { displayMode: "textarea" } }),
-        metadata: (0, import_fields10.json)(),
-        ...trackingFields
-      }
-    });
-  }
-});
-
-// features/keystone/models/PrepBatch.ts
-var import_core9, import_access16, import_fields11, PrepBatch;
-var init_PrepBatch = __esm({
-  "features/keystone/models/PrepBatch.ts"() {
     "use strict";
     import_core9 = require("@keystone-6/core");
     import_access16 = require("@keystone-6/core/access");
@@ -507,10 +515,10 @@ var init_PrepBatch = __esm({
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    PrepBatch = (0, import_core9.list)({
+    RegisterShift = (0, import_core9.list)({
       access: {
         operation: {
-          query: permissions.canReadInventory,
+          query: ({ session }) => permissions.canReadPayments({ session }) || permissions.canReadOrders({ session }),
           create: import_access16.denyAll,
           update: import_access16.denyAll,
           delete: import_access16.denyAll
@@ -520,14 +528,161 @@ var init_PrepBatch = __esm({
         hideCreate: true,
         hideDelete: true,
         itemView: { defaultFieldMode: "read" },
+        listView: { initialColumns: ["shiftNumber", "registerName", "status", "openedBy", "openedAt"] }
+      },
+      fields: {
+        idempotencyKey: (0, import_fields11.text)({ isIndexed: "unique", validation: { isRequired: true }, isFilterable: false, isOrderable: false, access: { read: permissions.canManagePayments } }),
+        closeIdempotencyKey: (0, import_fields11.text)({ isIndexed: "unique", db: { isNullable: true }, isFilterable: false, isOrderable: false, access: { read: permissions.canManagePayments } }),
+        shiftNumber: (0, import_fields11.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        store: requiredStoreRelationship("StoreSetting.registerShifts"),
+        registerName: (0, import_fields11.text)({ validation: { isRequired: true } }),
+        status: (0, import_fields11.select)({
+          type: "string",
+          options: [
+            { label: "Open", value: "open" },
+            { label: "Closed", value: "closed" }
+          ],
+          defaultValue: "open"
+        }),
+        openingCashCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        cashSalesCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        cashRefundsCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        cardSalesCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        cardRefundsCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        tipsCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        payInsCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        payOutsCents: (0, import_fields11.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        expectedCashCents: (0, import_fields11.integer)({ defaultValue: 0 }),
+        countedCashCents: (0, import_fields11.integer)({ db: { isNullable: true } }),
+        cashVarianceCents: (0, import_fields11.integer)({ db: { isNullable: true } }),
+        openedBy: (0, import_fields11.relationship)({ ref: "User" }),
+        closedBy: (0, import_fields11.relationship)({ ref: "User" }),
+        openedAt: (0, import_fields11.timestamp)({ defaultValue: { kind: "now" } }),
+        closedAt: (0, import_fields11.timestamp)(),
+        posOrders: (0, import_fields11.relationship)({ ref: "PosOrder.registerShift", many: true }),
+        payments: (0, import_fields11.relationship)({ ref: "Payment.registerShift", many: true }),
+        cashMovements: (0, import_fields11.relationship)({ ref: "CashMovement.registerShift", many: true }),
+        ...trackingFields
+      }
+    });
+  }
+});
+
+// features/keystone/models/CashMovement.ts
+var import_core10, import_access18, import_fields12, CashMovement;
+var init_CashMovement = __esm({
+  "features/keystone/models/CashMovement.ts"() {
+    "use strict";
+    import_core10 = require("@keystone-6/core");
+    import_access18 = require("@keystone-6/core/access");
+    import_fields12 = require("@keystone-6/core/fields");
+    init_access();
+    init_requiredRelationship();
+    init_trackingFields();
+    CashMovement = (0, import_core10.list)({
+      access: {
+        operation: {
+          query: permissions.canReadPayments,
+          create: import_access18.denyAll,
+          update: import_access18.denyAll,
+          delete: import_access18.denyAll
+        }
+      },
+      ui: {
+        hideCreate: true,
+        hideDelete: true,
+        itemView: { defaultFieldMode: "read" },
+        listView: { initialColumns: ["movementNumber", "registerShift", "type", "amountCents", "recordedAt"] }
+      },
+      fields: {
+        idempotencyKey: (0, import_fields12.text)({ isIndexed: "unique", validation: { isRequired: true }, isFilterable: false, isOrderable: false, access: { read: permissions.canManagePayments } }),
+        movementNumber: (0, import_fields12.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        store: requiredStoreRelationship("StoreSetting.cashMovements"),
+        type: (0, import_fields12.select)({
+          type: "string",
+          options: [
+            { label: "Pay in", value: "pay_in" },
+            { label: "Pay out", value: "pay_out" },
+            { label: "Cash drop", value: "cash_drop" }
+          ],
+          validation: { isRequired: true }
+        }),
+        amountCents: (0, import_fields12.integer)({ validation: { isRequired: true, min: 1 } }),
+        reason: (0, import_fields12.text)({ validation: { isRequired: true } }),
+        registerShift: (0, import_fields12.relationship)({ ref: "RegisterShift.cashMovements" }),
+        recordedBy: (0, import_fields12.relationship)({ ref: "User" }),
+        recordedAt: (0, import_fields12.timestamp)({ defaultValue: { kind: "now" } }),
+        ...trackingFields
+      }
+    });
+  }
+});
+
+// features/keystone/models/StaffShift.ts
+var import_core11, import_access20, import_fields13, StaffShift;
+var init_StaffShift = __esm({
+  "features/keystone/models/StaffShift.ts"() {
+    "use strict";
+    import_core11 = require("@keystone-6/core");
+    import_access20 = require("@keystone-6/core/access");
+    import_fields13 = require("@keystone-6/core/fields");
+    init_access();
+    init_requiredRelationship();
+    init_trackingFields();
+    StaffShift = (0, import_core11.list)({
+      access: { operation: { query: permissions.canManageSettings, create: import_access20.denyAll, update: import_access20.denyAll, delete: import_access20.denyAll } },
+      ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["shiftNumber", "staff", "role", "status"] } },
+      fields: {
+        idempotencyKey: (0, import_fields13.text)({ isIndexed: "unique", validation: { isRequired: true }, access: { read: permissions.canManageSettings } }),
+        shiftNumber: (0, import_fields13.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        store: requiredStoreRelationship("StoreSetting.staffShifts"),
+        staff: (0, import_fields13.relationship)({ ref: "User" }),
+        role: (0, import_fields13.select)({ type: "string", options: [{ label: "Barista", value: "barista" }, { label: "Shift Lead", value: "shift_lead" }, { label: "Kitchen", value: "kitchen" }, { label: "Manager", value: "manager" }], defaultValue: "barista" }),
+        status: (0, import_fields13.select)({ type: "string", access: { update: () => false }, options: [{ label: "Scheduled", value: "scheduled" }, { label: "Clocked In", value: "clocked_in" }, { label: "Completed", value: "completed" }, { label: "Missed", value: "missed" }], defaultValue: "scheduled" }),
+        startsAt: (0, import_fields13.timestamp)(),
+        endsAt: (0, import_fields13.timestamp)(),
+        clockInAt: (0, import_fields13.timestamp)(),
+        clockOutAt: (0, import_fields13.timestamp)(),
+        notes: (0, import_fields13.text)({ ui: { displayMode: "textarea" } }),
+        metadata: (0, import_fields13.json)(),
+        ...trackingFields
+      }
+    });
+  }
+});
+
+// features/keystone/models/PrepBatch.ts
+var import_core12, import_access22, import_fields14, PrepBatch;
+var init_PrepBatch = __esm({
+  "features/keystone/models/PrepBatch.ts"() {
+    "use strict";
+    import_core12 = require("@keystone-6/core");
+    import_access22 = require("@keystone-6/core/access");
+    import_fields14 = require("@keystone-6/core/fields");
+    init_access();
+    init_requiredRelationship();
+    init_trackingFields();
+    PrepBatch = (0, import_core12.list)({
+      access: {
+        operation: {
+          query: permissions.canReadInventory,
+          create: import_access22.denyAll,
+          update: import_access22.denyAll,
+          delete: import_access22.denyAll
+        }
+      },
+      ui: {
+        hideCreate: true,
+        hideDelete: true,
+        itemView: { defaultFieldMode: "read" },
         listView: { initialColumns: ["batchNumber", "recipe", "status", "preparedBy"] }
       },
       fields: {
-        idempotencyKey: (0, import_fields11.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageInventory } }),
-        batchNumber: (0, import_fields11.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        idempotencyKey: (0, import_fields14.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageInventory } }),
+        batchNumber: (0, import_fields14.text)({ isIndexed: "unique", validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.prepBatches"),
-        recipe: (0, import_fields11.relationship)({ ref: "Recipe" }),
-        status: (0, import_fields11.select)({
+        recipe: (0, import_fields14.relationship)({ ref: "Recipe" }),
+        status: (0, import_fields14.select)({
           type: "string",
           options: [
             { label: "Planned", value: "planned" },
@@ -537,16 +692,16 @@ var init_PrepBatch = __esm({
           ],
           defaultValue: "completed"
         }),
-        preparedBy: (0, import_fields11.relationship)({ ref: "User" }),
-        quantityMade: (0, import_fields11.decimal)({ defaultValue: "0" }),
-        quantityRemaining: (0, import_fields11.decimal)({ defaultValue: "0" }),
-        startedAt: (0, import_fields11.timestamp)(),
-        completedAt: (0, import_fields11.timestamp)(),
-        expiresAt: (0, import_fields11.timestamp)(),
-        notes: (0, import_fields11.text)({ ui: { displayMode: "textarea" } }),
-        metadata: (0, import_fields11.json)(),
-        stockMovements: (0, import_fields11.relationship)({ ref: "StockMovement.prepBatch", many: true }),
-        consumptions: (0, import_fields11.relationship)({ ref: "PrepBatchConsumption.prepBatch", many: true }),
+        preparedBy: (0, import_fields14.relationship)({ ref: "User" }),
+        quantityMade: (0, import_fields14.decimal)({ defaultValue: "0" }),
+        quantityRemaining: (0, import_fields14.decimal)({ defaultValue: "0" }),
+        startedAt: (0, import_fields14.timestamp)(),
+        completedAt: (0, import_fields14.timestamp)(),
+        expiresAt: (0, import_fields14.timestamp)(),
+        notes: (0, import_fields14.text)({ ui: { displayMode: "textarea" } }),
+        metadata: (0, import_fields14.json)(),
+        stockMovements: (0, import_fields14.relationship)({ ref: "StockMovement.prepBatch", many: true }),
+        consumptions: (0, import_fields14.relationship)({ ref: "PrepBatchConsumption.prepBatch", many: true }),
         ...trackingFields
       }
     });
@@ -554,27 +709,27 @@ var init_PrepBatch = __esm({
 });
 
 // features/keystone/models/PrepBatchConsumption.ts
-var import_core10, import_access18, import_fields12, PrepBatchConsumption;
+var import_core13, import_access24, import_fields15, PrepBatchConsumption;
 var init_PrepBatchConsumption = __esm({
   "features/keystone/models/PrepBatchConsumption.ts"() {
     "use strict";
-    import_core10 = require("@keystone-6/core");
-    import_access18 = require("@keystone-6/core/access");
-    import_fields12 = require("@keystone-6/core/fields");
+    import_core13 = require("@keystone-6/core");
+    import_access24 = require("@keystone-6/core/access");
+    import_fields15 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    PrepBatchConsumption = (0, import_core10.list)({
+    PrepBatchConsumption = (0, import_core13.list)({
       access: {
-        operation: { query: permissions.canReadInventory, create: import_access18.denyAll, update: import_access18.denyAll, delete: import_access18.denyAll }
+        operation: { query: permissions.canReadInventory, create: import_access24.denyAll, update: import_access24.denyAll, delete: import_access24.denyAll }
       },
       ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["prepBatch", "order", "quantity"] } },
       fields: {
-        idempotencyKey: (0, import_fields12.text)({ isIndexed: "unique", validation: { isRequired: true }, access: { read: permissions.canManageInventory } }),
+        idempotencyKey: (0, import_fields15.text)({ isIndexed: "unique", validation: { isRequired: true }, access: { read: permissions.canManageInventory } }),
         store: requiredStoreRelationship("StoreSetting.prepBatchConsumptions"),
         prepBatch: requiredRelationship("PrepBatch.consumptions", "prepBatch", "PrepBatch"),
         order: requiredRelationship("CafeOrder.prepBatchConsumptions", "order", "CafeOrder"),
-        quantity: (0, import_fields12.decimal)({ validation: { isRequired: true } }),
+        quantity: (0, import_fields15.decimal)({ validation: { isRequired: true } }),
         ...trackingFields
       }
     });
@@ -582,23 +737,23 @@ var init_PrepBatchConsumption = __esm({
 });
 
 // features/keystone/models/PurchaseOrder.ts
-var import_core11, import_access20, import_fields13, PurchaseOrder;
+var import_core14, import_access26, import_fields16, PurchaseOrder;
 var init_PurchaseOrder = __esm({
   "features/keystone/models/PurchaseOrder.ts"() {
     "use strict";
-    import_core11 = require("@keystone-6/core");
-    import_access20 = require("@keystone-6/core/access");
-    import_fields13 = require("@keystone-6/core/fields");
+    import_core14 = require("@keystone-6/core");
+    import_access26 = require("@keystone-6/core/access");
+    import_fields16 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    PurchaseOrder = (0, import_core11.list)({
+    PurchaseOrder = (0, import_core14.list)({
       access: {
         operation: {
           query: permissions.canReadInventory,
-          create: import_access20.denyAll,
-          update: import_access20.denyAll,
-          delete: import_access20.denyAll
+          create: import_access26.denyAll,
+          update: import_access26.denyAll,
+          delete: import_access26.denyAll
         }
       },
       ui: {
@@ -608,14 +763,14 @@ var init_PurchaseOrder = __esm({
         listView: { initialColumns: ["poNumber", "supplier", "inventoryItem", "status", "expectedAt"] }
       },
       fields: {
-        idempotencyKey: (0, import_fields13.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageInventory } }),
-        poNumber: (0, import_fields13.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        idempotencyKey: (0, import_fields16.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageInventory } }),
+        poNumber: (0, import_fields16.text)({ isIndexed: "unique", validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.purchaseOrders"),
-        supplier: (0, import_fields13.relationship)({ ref: "Supplier" }),
-        inventoryItem: (0, import_fields13.relationship)({ ref: "InventoryItem.purchaseOrders" }),
-        orderedQuantity: (0, import_fields13.decimal)({ defaultValue: "0" }),
-        unitCostCents: (0, import_fields13.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        status: (0, import_fields13.select)({
+        supplier: (0, import_fields16.relationship)({ ref: "Supplier" }),
+        inventoryItem: (0, import_fields16.relationship)({ ref: "InventoryItem.purchaseOrders" }),
+        orderedQuantity: (0, import_fields16.decimal)({ defaultValue: "0" }),
+        unitCostCents: (0, import_fields16.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        status: (0, import_fields16.select)({
           type: "string",
           options: [
             { label: "Draft", value: "draft" },
@@ -625,14 +780,14 @@ var init_PurchaseOrder = __esm({
           ],
           defaultValue: "submitted"
         }),
-        orderedAt: (0, import_fields13.timestamp)(),
-        expectedAt: (0, import_fields13.timestamp)(),
-        receivedAt: (0, import_fields13.timestamp)(),
-        subtotalCents: (0, import_fields13.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        notes: (0, import_fields13.text)({ ui: { displayMode: "textarea" } }),
-        metadata: (0, import_fields13.json)(),
-        inventoryLots: (0, import_fields13.relationship)({ ref: "InventoryLot.purchaseOrder", many: true }),
-        stockMovements: (0, import_fields13.relationship)({ ref: "StockMovement.purchaseOrder", many: true }),
+        orderedAt: (0, import_fields16.timestamp)(),
+        expectedAt: (0, import_fields16.timestamp)(),
+        receivedAt: (0, import_fields16.timestamp)(),
+        subtotalCents: (0, import_fields16.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        notes: (0, import_fields16.text)({ ui: { displayMode: "textarea" } }),
+        metadata: (0, import_fields16.json)(),
+        inventoryLots: (0, import_fields16.relationship)({ ref: "InventoryLot.purchaseOrder", many: true }),
+        stockMovements: (0, import_fields16.relationship)({ ref: "StockMovement.purchaseOrder", many: true }),
         ...trackingFields
       }
     });
@@ -640,16 +795,16 @@ var init_PurchaseOrder = __esm({
 });
 
 // features/keystone/models/Supplier.ts
-var import_core12, import_fields14, Supplier;
+var import_core15, import_fields17, Supplier;
 var init_Supplier = __esm({
   "features/keystone/models/Supplier.ts"() {
     "use strict";
-    import_core12 = require("@keystone-6/core");
-    import_fields14 = require("@keystone-6/core/fields");
+    import_core15 = require("@keystone-6/core");
+    import_fields17 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    Supplier = (0, import_core12.list)({
+    Supplier = (0, import_core15.list)({
       access: { operation: { query: permissions.canReadInventory, create: permissions.canManageInventory, update: permissions.canManageInventory, delete: permissions.canManageInventory } },
       hooks: {
         resolveInput: async ({ operation, resolvedData, context }) => {
@@ -676,18 +831,22 @@ var init_Supplier = __esm({
           }
         }
       },
-      ui: { listView: { initialColumns: ["name", "status", "contactName"] } },
+      ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageInventory(args),
+        listView: { initialColumns: ["name", "status", "contactName"] }
+      },
       fields: {
-        name: (0, import_fields14.text)({ validation: { isRequired: true } }),
+        name: (0, import_fields17.text)({ validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.suppliers"),
-        status: (0, import_fields14.select)({ type: "string", options: [{ label: "Active", value: "active" }, { label: "Paused", value: "paused" }, { label: "Archived", value: "archived" }], defaultValue: "active" }),
-        contactName: (0, import_fields14.text)(),
-        email: (0, import_fields14.text)(),
-        phone: (0, import_fields14.text)(),
-        website: (0, import_fields14.text)(),
-        leadTimeDays: (0, import_fields14.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        notes: (0, import_fields14.text)({ ui: { displayMode: "textarea" } }),
-        metadata: (0, import_fields14.json)(),
+        status: (0, import_fields17.select)({ type: "string", options: [{ label: "Active", value: "active" }, { label: "Paused", value: "paused" }, { label: "Archived", value: "archived" }], defaultValue: "active" }),
+        contactName: (0, import_fields17.text)(),
+        email: (0, import_fields17.text)(),
+        phone: (0, import_fields17.text)(),
+        website: (0, import_fields17.text)(),
+        leadTimeDays: (0, import_fields17.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        notes: (0, import_fields17.text)({ ui: { displayMode: "textarea" } }),
+        metadata: (0, import_fields17.json)(),
         ...trackingFields
       }
     });
@@ -695,23 +854,23 @@ var init_Supplier = __esm({
 });
 
 // features/keystone/models/InventoryLot.ts
-var import_core13, import_access23, import_fields15, InventoryLot;
+var import_core16, import_access29, import_fields18, InventoryLot;
 var init_InventoryLot = __esm({
   "features/keystone/models/InventoryLot.ts"() {
     "use strict";
-    import_core13 = require("@keystone-6/core");
-    import_access23 = require("@keystone-6/core/access");
-    import_fields15 = require("@keystone-6/core/fields");
+    import_core16 = require("@keystone-6/core");
+    import_access29 = require("@keystone-6/core/access");
+    import_fields18 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    InventoryLot = (0, import_core13.list)({
+    InventoryLot = (0, import_core16.list)({
       access: {
         operation: {
           query: permissions.canReadInventory,
-          create: import_access23.denyAll,
-          update: import_access23.denyAll,
-          delete: import_access23.denyAll
+          create: import_access29.denyAll,
+          update: import_access29.denyAll,
+          delete: import_access29.denyAll
         }
       },
       ui: {
@@ -721,17 +880,17 @@ var init_InventoryLot = __esm({
         listView: { initialColumns: ["lotNumber", "inventoryItem", "supplier", "status"] }
       },
       fields: {
-        lotNumber: (0, import_fields15.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        lotNumber: (0, import_fields18.text)({ isIndexed: "unique", validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.inventoryLots"),
-        inventoryItem: (0, import_fields15.relationship)({ ref: "InventoryItem.inventoryLots" }),
-        supplier: (0, import_fields15.relationship)({ ref: "Supplier" }),
-        purchaseOrder: (0, import_fields15.relationship)({ ref: "PurchaseOrder.inventoryLots" }),
-        quantityReceived: (0, import_fields15.decimal)({ defaultValue: "0" }),
-        quantityRemaining: (0, import_fields15.decimal)({ defaultValue: "0" }),
-        unitCostCents: (0, import_fields15.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        receivedAt: (0, import_fields15.timestamp)(),
-        expiresAt: (0, import_fields15.timestamp)(),
-        status: (0, import_fields15.select)({
+        inventoryItem: (0, import_fields18.relationship)({ ref: "InventoryItem.inventoryLots" }),
+        supplier: (0, import_fields18.relationship)({ ref: "Supplier" }),
+        purchaseOrder: (0, import_fields18.relationship)({ ref: "PurchaseOrder.inventoryLots" }),
+        quantityReceived: (0, import_fields18.decimal)({ defaultValue: "0" }),
+        quantityRemaining: (0, import_fields18.decimal)({ defaultValue: "0" }),
+        unitCostCents: (0, import_fields18.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        receivedAt: (0, import_fields18.timestamp)(),
+        expiresAt: (0, import_fields18.timestamp)(),
+        status: (0, import_fields18.select)({
           type: "string",
           options: [
             { label: "Active", value: "active" },
@@ -741,8 +900,8 @@ var init_InventoryLot = __esm({
           ],
           defaultValue: "active"
         }),
-        metadata: (0, import_fields15.json)(),
-        stockMovements: (0, import_fields15.relationship)({ ref: "StockMovement.inventoryLot", many: true }),
+        metadata: (0, import_fields18.json)(),
+        stockMovements: (0, import_fields18.relationship)({ ref: "StockMovement.inventoryLot", many: true }),
         ...trackingFields
       }
     });
@@ -750,16 +909,16 @@ var init_InventoryLot = __esm({
 });
 
 // features/keystone/models/Ingredient.ts
-var import_core14, import_fields16, Ingredient;
+var import_core17, import_fields19, Ingredient;
 var init_Ingredient = __esm({
   "features/keystone/models/Ingredient.ts"() {
     "use strict";
-    import_core14 = require("@keystone-6/core");
-    import_fields16 = require("@keystone-6/core/fields");
+    import_core17 = require("@keystone-6/core");
+    import_fields19 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    Ingredient = (0, import_core14.list)({
+    Ingredient = (0, import_core17.list)({
       access: { operation: { query: permissions.canReadProducts, create: permissions.canManageProducts, update: permissions.canManageProducts, delete: permissions.canManageProducts } },
       hooks: {
         validateInput: async ({ operation, resolvedData, item, context, addValidationError }) => {
@@ -790,17 +949,21 @@ var init_Ingredient = __esm({
           if (storeId && (inventory && inventory.storeId !== storeId || recipe && recipe.storeId !== storeId)) addValidationError("Ingredient, recipe and inventory item must belong to the same store");
         }
       },
-      ui: { listView: { initialColumns: ["name", "recipe", "inventoryItem", "quantity"] } },
+      ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageProducts(args),
+        listView: { initialColumns: ["name", "recipe", "inventoryItem", "quantity"] }
+      },
       fields: {
-        name: (0, import_fields16.text)({ validation: { isRequired: true } }),
+        name: (0, import_fields19.text)({ validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.ingredients"),
-        inventoryItem: (0, import_fields16.relationship)({ ref: "InventoryItem" }),
-        recipe: (0, import_fields16.relationship)({ ref: "Recipe" }),
-        quantity: (0, import_fields16.decimal)({ defaultValue: "0" }),
-        unit: (0, import_fields16.text)({ defaultValue: "g" }),
-        optional: (0, import_fields16.checkbox)({ defaultValue: false }),
-        notes: (0, import_fields16.text)({ ui: { displayMode: "textarea" } }),
-        metadata: (0, import_fields16.json)(),
+        inventoryItem: (0, import_fields19.relationship)({ ref: "InventoryItem" }),
+        recipe: (0, import_fields19.relationship)({ ref: "Recipe" }),
+        quantity: (0, import_fields19.decimal)({ defaultValue: "0" }),
+        unit: (0, import_fields19.text)({ defaultValue: "g" }),
+        optional: (0, import_fields19.checkbox)({ defaultValue: false }),
+        notes: (0, import_fields19.text)({ ui: { displayMode: "textarea" } }),
+        metadata: (0, import_fields19.json)(),
         ...trackingFields
       }
     });
@@ -808,16 +971,16 @@ var init_Ingredient = __esm({
 });
 
 // features/keystone/models/Recipe.ts
-var import_core15, import_fields17, Recipe;
+var import_core18, import_fields20, Recipe;
 var init_Recipe = __esm({
   "features/keystone/models/Recipe.ts"() {
     "use strict";
-    import_core15 = require("@keystone-6/core");
-    import_fields17 = require("@keystone-6/core/fields");
+    import_core18 = require("@keystone-6/core");
+    import_fields20 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    Recipe = (0, import_core15.list)({
+    Recipe = (0, import_core18.list)({
       access: { operation: { query: permissions.canReadProducts, create: permissions.canManageProducts, update: permissions.canManageProducts, delete: permissions.canManageProducts } },
       hooks: {
         validateInput: async ({ operation, resolvedData, item, addValidationError }) => {
@@ -832,18 +995,22 @@ var init_Recipe = __esm({
           if (!yieldUnit || yieldUnit.length > 40) addValidationError("Yield unit is required (for example serving)");
         }
       },
-      ui: { listView: { initialColumns: ["name", "menuItem", "status", "active"] } },
+      ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageProducts(args),
+        listView: { initialColumns: ["name", "menuItem", "status", "active"] }
+      },
       fields: {
-        name: (0, import_fields17.text)({ validation: { isRequired: true } }),
+        name: (0, import_fields20.text)({ validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.recipes"),
-        menuItem: (0, import_fields17.relationship)({ ref: "MenuItem" }),
-        status: (0, import_fields17.select)({ type: "string", options: [{ label: "Draft", value: "draft" }, { label: "Active", value: "active" }, { label: "Archived", value: "archived" }], defaultValue: "draft" }),
-        yieldQuantity: (0, import_fields17.decimal)({ defaultValue: "1" }),
-        yieldUnit: (0, import_fields17.text)({ defaultValue: "serving", ui: { description: "Use 'serving' or 'each' when a prepared batch is sold one item at a time" } }),
-        prepInstructions: (0, import_fields17.text)({ ui: { displayMode: "textarea" } }),
-        allergenNotes: (0, import_fields17.text)({ ui: { displayMode: "textarea" } }),
-        active: (0, import_fields17.checkbox)({ defaultValue: true }),
-        metadata: (0, import_fields17.json)(),
+        menuItem: (0, import_fields20.relationship)({ ref: "MenuItem" }),
+        status: (0, import_fields20.select)({ type: "string", options: [{ label: "Draft", value: "draft" }, { label: "Active", value: "active" }, { label: "Archived", value: "archived" }], defaultValue: "draft" }),
+        yieldQuantity: (0, import_fields20.decimal)({ defaultValue: "1" }),
+        yieldUnit: (0, import_fields20.text)({ defaultValue: "serving", ui: { description: "Use 'serving' or 'each' when a prepared batch is sold one item at a time" } }),
+        prepInstructions: (0, import_fields20.text)({ ui: { displayMode: "textarea" } }),
+        allergenNotes: (0, import_fields20.text)({ ui: { displayMode: "textarea" } }),
+        active: (0, import_fields20.checkbox)({ defaultValue: true }),
+        metadata: (0, import_fields20.json)(),
         ...trackingFields
       }
     });
@@ -851,19 +1018,19 @@ var init_Recipe = __esm({
 });
 
 // features/keystone/models/User.ts
-var import_core16, import_access27, import_fields18, User;
+var import_core19, import_access33, import_fields21, User;
 var init_User = __esm({
   "features/keystone/models/User.ts"() {
     "use strict";
-    import_core16 = require("@keystone-6/core");
-    import_access27 = require("@keystone-6/core/access");
-    import_fields18 = require("@keystone-6/core/fields");
+    import_core19 = require("@keystone-6/core");
+    import_access33 = require("@keystone-6/core/access");
+    import_fields21 = require("@keystone-6/core/fields");
     init_access();
     init_trackingFields();
-    User = (0, import_core16.list)({
+    User = (0, import_core19.list)({
       access: {
         operation: {
-          ...(0, import_access27.allOperations)(isSignedIn),
+          ...(0, import_access33.allOperations)(isSignedIn),
           create: (args) => process.env.PUBLIC_SIGNUPS_ALLOWED === "true" || permissions.canManagePeople(args),
           delete: permissions.canManagePeople
         },
@@ -885,17 +1052,17 @@ var init_User = __esm({
         }
       },
       fields: {
-        name: (0, import_fields18.text)({ validation: { isRequired: true } }),
-        email: (0, import_fields18.text)({ isFilterable: false, isOrderable: false, isIndexed: "unique", validation: { isRequired: true } }),
-        phone: (0, import_fields18.text)(),
-        password: (0, import_fields18.password)({
+        name: (0, import_fields21.text)({ validation: { isRequired: true } }),
+        email: (0, import_fields21.text)({ isFilterable: false, isOrderable: false, isIndexed: "unique", validation: { isRequired: true } }),
+        phone: (0, import_fields21.text)(),
+        password: (0, import_fields21.password)({
           access: {
-            read: import_access27.denyAll,
+            read: import_access33.denyAll,
             update: ({ session, item }) => permissions.canManagePeople({ session }) || session?.itemId === item.id
           },
           validation: { isRequired: true }
         }),
-        onboardingStatus: (0, import_fields18.select)({
+        onboardingStatus: (0, import_fields21.select)({
           type: "string",
           options: [
             { label: "Not Started", value: "not_started" },
@@ -905,14 +1072,15 @@ var init_User = __esm({
           ],
           defaultValue: "not_started"
         }),
-        role: (0, import_fields18.relationship)({
+        role: (0, import_fields21.relationship)({
           ref: "Role.assignedTo",
           access: { create: permissions.canManageRoles, update: permissions.canManageRoles },
           ui: { itemView: { fieldMode: (args) => permissions.canManageRoles(args) ? "edit" : "read" } }
         }),
-        cafeOrders: (0, import_fields18.relationship)({ ref: "CafeOrder.customer", many: true, access: { create: import_access27.denyAll, update: import_access27.denyAll } }),
-        payments: (0, import_fields18.relationship)({ ref: "Payment.customer", many: true, access: { create: import_access27.denyAll, update: import_access27.denyAll } }),
-        loyaltyAccount: (0, import_fields18.relationship)({ ref: "LoyaltyAccount.customer", access: { create: import_access27.denyAll, update: import_access27.denyAll } }),
+        cafeOrders: (0, import_fields21.relationship)({ ref: "CafeOrder.customer", many: true, access: { create: import_access33.denyAll, update: import_access33.denyAll } }),
+        payments: (0, import_fields21.relationship)({ ref: "Payment.customer", many: true, access: { create: import_access33.denyAll, update: import_access33.denyAll } }),
+        loyaltyAccount: (0, import_fields21.relationship)({ ref: "LoyaltyAccount.customer", access: { create: import_access33.denyAll, update: import_access33.denyAll } }),
+        subscriptions: (0, import_fields21.relationship)({ ref: "Subscription.customer", many: true, access: { create: import_access33.denyAll, update: import_access33.denyAll } }),
         ...trackingFields
       }
     });
@@ -920,19 +1088,19 @@ var init_User = __esm({
 });
 
 // features/keystone/models/Role.ts
-var import_core17, import_access29, import_fields19, Role;
+var import_core20, import_access35, import_fields22, Role;
 var init_Role = __esm({
   "features/keystone/models/Role.ts"() {
     "use strict";
-    import_core17 = require("@keystone-6/core");
-    import_access29 = require("@keystone-6/core/access");
-    import_fields19 = require("@keystone-6/core/fields");
+    import_core20 = require("@keystone-6/core");
+    import_access35 = require("@keystone-6/core/access");
+    import_fields22 = require("@keystone-6/core/fields");
     init_access();
     init_trackingFields();
-    Role = (0, import_core17.list)({
+    Role = (0, import_core20.list)({
       access: {
         operation: {
-          ...(0, import_access29.allOperations)(permissions.canManageRoles),
+          ...(0, import_access35.allOperations)(permissions.canManageRoles),
           query: isSignedIn
         },
         filter: {
@@ -952,25 +1120,25 @@ var init_Role = __esm({
         itemView: { defaultFieldMode: (args) => permissions.canManageRoles(args) ? "edit" : "read" }
       },
       fields: {
-        name: (0, import_fields19.text)({ validation: { isRequired: true } }),
-        canAccessDashboard: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canReadOrders: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManageOrders: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canReadPayments: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManagePayments: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canReadProducts: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManageProducts: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canReadInventory: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManageInventory: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canReadLoyalty: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManageLoyalty: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canSeeOtherPeople: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canEditOtherPeople: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManagePeople: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManageRoles: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManageSettings: (0, import_fields19.checkbox)({ defaultValue: false }),
-        canManageOnboarding: (0, import_fields19.checkbox)({ defaultValue: false }),
-        assignedTo: (0, import_fields19.relationship)({
+        name: (0, import_fields22.text)({ validation: { isRequired: true } }),
+        canAccessDashboard: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canReadOrders: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManageOrders: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canReadPayments: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManagePayments: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canReadProducts: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManageProducts: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canReadInventory: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManageInventory: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canReadLoyalty: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManageLoyalty: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canSeeOtherPeople: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canEditOtherPeople: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManagePeople: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManageRoles: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManageSettings: (0, import_fields22.checkbox)({ defaultValue: false }),
+        canManageOnboarding: (0, import_fields22.checkbox)({ defaultValue: false }),
+        assignedTo: (0, import_fields22.relationship)({
           ref: "User.role",
           many: true,
           ui: { displayMode: "count", itemView: { fieldMode: "read" } }
@@ -982,16 +1150,16 @@ var init_Role = __esm({
 });
 
 // features/keystone/models/MenuCategory.ts
-var import_core18, import_fields20, MenuCategory;
+var import_core21, import_fields23, MenuCategory;
 var init_MenuCategory = __esm({
   "features/keystone/models/MenuCategory.ts"() {
     "use strict";
-    import_core18 = require("@keystone-6/core");
-    import_fields20 = require("@keystone-6/core/fields");
+    import_core21 = require("@keystone-6/core");
+    import_fields23 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    MenuCategory = (0, import_core18.list)({
+    MenuCategory = (0, import_core21.list)({
       access: {
         operation: {
           query: permissions.canReadProducts,
@@ -1001,17 +1169,19 @@ var init_MenuCategory = __esm({
         }
       },
       ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageProducts(args),
         listView: {
           initialColumns: ["name", "active", "sortOrder", "menuItems"]
         }
       },
       fields: {
-        name: (0, import_fields20.text)({ validation: { isRequired: true } }),
+        name: (0, import_fields23.text)({ validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.menuCategories"),
-        description: (0, import_fields20.text)({ ui: { displayMode: "textarea" } }),
-        active: (0, import_fields20.checkbox)({ defaultValue: true }),
-        sortOrder: (0, import_fields20.integer)({ defaultValue: 0 }),
-        menuItems: (0, import_fields20.relationship)({ ref: "MenuItem.category", many: true, ui: { displayMode: "count" } }),
+        description: (0, import_fields23.text)({ ui: { displayMode: "textarea" } }),
+        active: (0, import_fields23.checkbox)({ defaultValue: true }),
+        sortOrder: (0, import_fields23.integer)({ defaultValue: 0 }),
+        menuItems: (0, import_fields23.relationship)({ ref: "MenuItem.category", many: true, ui: { displayMode: "count" } }),
         ...trackingFields
       }
     });
@@ -1278,13 +1448,13 @@ var init_store_settings_input = __esm({
 });
 
 // features/keystone/models/StoreSettings.ts
-var import_core19, import_access32, import_fields21, StoreSetting;
+var import_core22, import_access38, import_fields24, StoreSetting;
 var init_StoreSettings = __esm({
   "features/keystone/models/StoreSettings.ts"() {
     "use strict";
-    import_core19 = require("@keystone-6/core");
-    import_access32 = require("@keystone-6/core/access");
-    import_fields21 = require("@keystone-6/core/fields");
+    import_core22 = require("@keystone-6/core");
+    import_access38 = require("@keystone-6/core/access");
+    import_fields24 = require("@keystone-6/core/fields");
     init_access();
     init_store_setting_merge();
     init_store_locale_policy();
@@ -1293,13 +1463,13 @@ var init_StoreSettings = __esm({
     init_sanitize_store_logo();
     init_store_logo();
     init_store_settings_input();
-    StoreSetting = (0, import_core19.list)({
+    StoreSetting = (0, import_core22.list)({
       access: {
         operation: {
           query: permissions.canManageSettings,
           create: permissions.canManageSettings,
           update: permissions.canManageSettings,
-          delete: import_access32.denyAll
+          delete: import_access38.denyAll
         }
       },
       hooks: {
@@ -1323,22 +1493,22 @@ var init_StoreSettings = __esm({
         }
       },
       fields: {
-        singletonKey: (0, import_fields21.text)({
+        singletonKey: (0, import_fields24.text)({
           isIndexed: "unique",
           defaultValue: "primary",
           validation: { isRequired: true },
           access: { update: () => false },
           ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } }
         }),
-        name: (0, import_fields21.text)({ validation: { isRequired: true } }),
-        tagline: (0, import_fields21.text)(),
-        description: (0, import_fields21.text)({ ui: { displayMode: "textarea" } }),
-        address: (0, import_fields21.text)({ validation: { isRequired: true } }),
-        phone: (0, import_fields21.text)(),
-        contactEmail: (0, import_fields21.text)({ validation: { isRequired: true } }),
-        currencyCode: (0, import_fields21.text)({ defaultValue: "USD", validation: { isRequired: true, length: { min: 3, max: 3 }, match: { regex: COFFEE_CURRENCY_CODE_PATTERN, explanation: "This cafe pilot supports USD only" } } }),
-        locale: (0, import_fields21.text)({ defaultValue: "en-US", validation: { isRequired: true, match: { regex: /^en-US$/, explanation: "This cafe supports the en-US locale only" } } }),
-        timezone: (0, import_fields21.text)({
+        name: (0, import_fields24.text)({ validation: { isRequired: true } }),
+        tagline: (0, import_fields24.text)(),
+        description: (0, import_fields24.text)({ ui: { displayMode: "textarea" } }),
+        address: (0, import_fields24.text)({ validation: { isRequired: true } }),
+        phone: (0, import_fields24.text)(),
+        contactEmail: (0, import_fields24.text)({ validation: { isRequired: true } }),
+        currencyCode: (0, import_fields24.text)({ defaultValue: "USD", validation: { isRequired: true, length: { min: 3, max: 3 }, match: { regex: COFFEE_CURRENCY_CODE_PATTERN, explanation: "This cafe pilot supports USD only" } } }),
+        locale: (0, import_fields24.text)({ defaultValue: "en-US", validation: { isRequired: true, match: { regex: /^en-US$/, explanation: "This cafe supports the en-US locale only" } } }),
+        timezone: (0, import_fields24.text)({
           defaultValue: "America/New_York",
           validation: { isRequired: true },
           hooks: {
@@ -1350,14 +1520,14 @@ var init_StoreSettings = __esm({
             }
           }
         }),
-        brandColor: (0, import_fields21.select)({
+        brandColor: (0, import_fields24.select)({
           type: "string",
           options: COFFEE_BRAND_COLORS.map(({ label, value }) => ({ label, value })),
           defaultValue: DEFAULT_COFFEE_BRAND_COLOR,
           validation: { isRequired: true },
           ui: { description: "Earlier palette setting kept for existing records; the storefront theme follows the logo colour", itemView: { fieldMode: "read" } }
         }),
-        logoIcon: (0, import_fields21.text)({
+        logoIcon: (0, import_fields24.text)({
           defaultValue: DEFAULT_STORE_LOGO_ICON,
           hooks: {
             resolveInput: ({ resolvedData, fieldKey }) => {
@@ -1371,41 +1541,47 @@ var init_StoreSettings = __esm({
             }
           }
         }),
-        logoColor: (0, import_fields21.text)({
+        logoColor: (0, import_fields24.text)({
           defaultValue: DEFAULT_STORE_LOGO_COLOR,
           hooks: { resolveInput: ({ resolvedData, fieldKey }) => resolvedData[fieldKey] === void 0 ? void 0 : normalizeStoreLogoColor(resolvedData[fieldKey]) }
         }),
-        weeklyHours: (0, import_fields21.json)({ defaultValue: [] }),
-        pickupLeadTimeMinutes: (0, import_fields21.integer)({ defaultValue: 12, validation: { ...PICKUP_LIMITS.pickupLeadTimeMinutes } }),
-        pickupWindowMinutes: (0, import_fields21.integer)({ defaultValue: 15, validation: { ...PICKUP_LIMITS.pickupWindowMinutes } }),
-        pickupCapacityPerWindow: (0, import_fields21.integer)({ defaultValue: 20, validation: { ...PICKUP_LIMITS.pickupCapacityPerWindow } }),
-        taxRateBasisPoints: (0, import_fields21.decimal)({ precision: 7, scale: 2, defaultValue: "875", validation: { isRequired: true, min: "0", max: "10000" }, ui: { description: "Store pickup sales-tax rate in basis points (887.5 = 8.875%)" } }),
-        menuCategories: (0, import_fields21.relationship)({ ref: "MenuCategory.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        menuItems: (0, import_fields21.relationship)({ ref: "MenuItem.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        menuItemModifiers: (0, import_fields21.relationship)({ ref: "MenuItemModifier.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        cafeOrders: (0, import_fields21.relationship)({ ref: "CafeOrder.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        orderItems: (0, import_fields21.relationship)({ ref: "OrderItem.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        posOrders: (0, import_fields21.relationship)({ ref: "PosOrder.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        registerShifts: (0, import_fields21.relationship)({ ref: "RegisterShift.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        cashMovements: (0, import_fields21.relationship)({ ref: "CashMovement.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        payments: (0, import_fields21.relationship)({ ref: "Payment.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        loyaltyAccounts: (0, import_fields21.relationship)({ ref: "LoyaltyAccount.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        giftCards: (0, import_fields21.relationship)({ ref: "GiftCard.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        subscriptions: (0, import_fields21.relationship)({ ref: "Subscription.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        cateringOrders: (0, import_fields21.relationship)({ ref: "CateringOrder.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        paymentEvents: (0, import_fields21.relationship)({ ref: "PaymentEvent.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        inventoryItems: (0, import_fields21.relationship)({ ref: "InventoryItem.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        stockMovements: (0, import_fields21.relationship)({ ref: "StockMovement.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        suppliers: (0, import_fields21.relationship)({ ref: "Supplier.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        purchaseOrders: (0, import_fields21.relationship)({ ref: "PurchaseOrder.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        inventoryLots: (0, import_fields21.relationship)({ ref: "InventoryLot.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        recipes: (0, import_fields21.relationship)({ ref: "Recipe.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        ingredients: (0, import_fields21.relationship)({ ref: "Ingredient.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        prepBatches: (0, import_fields21.relationship)({ ref: "PrepBatch.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        prepBatchConsumptions: (0, import_fields21.relationship)({ ref: "PrepBatchConsumption.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        wasteLogs: (0, import_fields21.relationship)({ ref: "WasteLog.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        staffShifts: (0, import_fields21.relationship)({ ref: "StaffShift.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-        commandReceipts: (0, import_fields21.relationship)({ ref: "CoffeeCommandReceipt.store", many: true, access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
+        weeklyHours: (0, import_fields24.json)({ defaultValue: [] }),
+        pickupLeadTimeMinutes: (0, import_fields24.integer)({ defaultValue: 12, validation: { ...PICKUP_LIMITS.pickupLeadTimeMinutes } }),
+        pickupWindowMinutes: (0, import_fields24.integer)({ defaultValue: 15, validation: { ...PICKUP_LIMITS.pickupWindowMinutes } }),
+        pickupCapacityPerWindow: (0, import_fields24.integer)({ defaultValue: 20, validation: { ...PICKUP_LIMITS.pickupCapacityPerWindow } }),
+        taxRateBasisPoints: (0, import_fields24.decimal)({ precision: 7, scale: 2, defaultValue: "875", validation: { isRequired: true, min: "0", max: "10000" }, ui: { description: "Store pickup sales-tax rate in basis points (887.5 = 8.875%)" } }),
+        menuCategories: (0, import_fields24.relationship)({ ref: "MenuCategory.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        menuItems: (0, import_fields24.relationship)({ ref: "MenuItem.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        menuItemModifiers: (0, import_fields24.relationship)({ ref: "MenuItemModifier.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        cafeOrders: (0, import_fields24.relationship)({ ref: "CafeOrder.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        orderItems: (0, import_fields24.relationship)({ ref: "OrderItem.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        posOrders: (0, import_fields24.relationship)({ ref: "PosOrder.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        registerShifts: (0, import_fields24.relationship)({ ref: "RegisterShift.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        cashMovements: (0, import_fields24.relationship)({ ref: "CashMovement.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        payments: (0, import_fields24.relationship)({ ref: "Payment.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        loyaltyAccounts: (0, import_fields24.relationship)({ ref: "LoyaltyAccount.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        giftCards: (0, import_fields24.relationship)({ ref: "GiftCard.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        // Memberships are optional and off until the merchant turns them on from the Subscriptions page
+        // (setCafeSubscriptionsEnabled checks card billing and a plan on sale first).
+        subscriptionsEnabled: (0, import_fields24.checkbox)({ defaultValue: false, access: { create: import_access38.denyAll, update: import_access38.denyAll }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
+        subscriptions: (0, import_fields24.relationship)({ ref: "Subscription.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        subscriptionPlans: (0, import_fields24.relationship)({ ref: "SubscriptionPlan.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        subscriptionCharges: (0, import_fields24.relationship)({ ref: "SubscriptionCharge.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        subscriptionRedemptions: (0, import_fields24.relationship)({ ref: "SubscriptionRedemption.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        cateringOrders: (0, import_fields24.relationship)({ ref: "CateringOrder.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        paymentEvents: (0, import_fields24.relationship)({ ref: "PaymentEvent.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        inventoryItems: (0, import_fields24.relationship)({ ref: "InventoryItem.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        stockMovements: (0, import_fields24.relationship)({ ref: "StockMovement.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        suppliers: (0, import_fields24.relationship)({ ref: "Supplier.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        purchaseOrders: (0, import_fields24.relationship)({ ref: "PurchaseOrder.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        inventoryLots: (0, import_fields24.relationship)({ ref: "InventoryLot.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        recipes: (0, import_fields24.relationship)({ ref: "Recipe.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        ingredients: (0, import_fields24.relationship)({ ref: "Ingredient.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        prepBatches: (0, import_fields24.relationship)({ ref: "PrepBatch.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        prepBatchConsumptions: (0, import_fields24.relationship)({ ref: "PrepBatchConsumption.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        wasteLogs: (0, import_fields24.relationship)({ ref: "WasteLog.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        staffShifts: (0, import_fields24.relationship)({ ref: "StaffShift.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
+        commandReceipts: (0, import_fields24.relationship)({ ref: "CoffeeCommandReceipt.store", many: true, access: { create: import_access38.denyAll, update: import_access38.denyAll } }),
         ...trackingFields
       }
     });
@@ -1413,17 +1589,17 @@ var init_StoreSettings = __esm({
 });
 
 // features/keystone/models/MenuItem.ts
-var import_core20, import_fields22, import_fields_document, MenuItem;
+var import_core23, import_fields25, import_fields_document, MenuItem;
 var init_MenuItem = __esm({
   "features/keystone/models/MenuItem.ts"() {
     "use strict";
-    import_core20 = require("@keystone-6/core");
-    import_fields22 = require("@keystone-6/core/fields");
+    import_core23 = require("@keystone-6/core");
+    import_fields25 = require("@keystone-6/core/fields");
     import_fields_document = require("@keystone-6/fields-document");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    MenuItem = (0, import_core20.list)({
+    MenuItem = (0, import_core23.list)({
       access: {
         operation: {
           query: permissions.canReadProducts,
@@ -1433,24 +1609,26 @@ var init_MenuItem = __esm({
         }
       },
       ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageProducts(args),
         listView: {
           initialColumns: ["name", "category", "displayPrice", "available", "barStation", "prepTimeMinutes"]
         }
       },
       fields: {
-        idempotencyKey: (0, import_fields22.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageProducts, create: () => false, update: () => false }, ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } } }),
-        name: (0, import_fields22.text)({ validation: { isRequired: true } }),
+        idempotencyKey: (0, import_fields25.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageProducts, create: () => false, update: () => false }, ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } } }),
+        name: (0, import_fields25.text)({ validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.menuItems"),
         description: (0, import_fields_document.document)({ formatting: true, links: true }),
-        shortDescription: (0, import_fields22.text)({ ui: { displayMode: "textarea" } }),
-        price: (0, import_fields22.integer)({ validation: { isRequired: true, min: 0 }, access: { update: () => false }, label: "Price (cents)", ui: { description: "In cents: 495 = $4.95. Platform Menu takes dollars." } }),
-        available: (0, import_fields22.checkbox)({ defaultValue: true, access: { update: () => false } }),
-        featured: (0, import_fields22.checkbox)({ defaultValue: false, access: { update: () => false } }),
-        popular: (0, import_fields22.checkbox)({ defaultValue: false, access: { update: () => false } }),
-        imageUrl: (0, import_fields22.text)({ ui: { description: "Legacy storefront image URL or local asset path" }, db: { isNullable: true } }),
-        primaryImageUrl: (0, import_fields22.virtual)({
-          field: import_core20.graphql.field({
-            type: import_core20.graphql.String,
+        shortDescription: (0, import_fields25.text)({ ui: { displayMode: "textarea" } }),
+        price: (0, import_fields25.integer)({ validation: { isRequired: true, min: 0 }, access: { update: () => false }, label: "Price (cents)", ui: { description: "In cents: 495 = $4.95. Platform Menu takes dollars." } }),
+        available: (0, import_fields25.checkbox)({ defaultValue: true, access: { update: () => false } }),
+        featured: (0, import_fields25.checkbox)({ defaultValue: false, access: { update: () => false } }),
+        popular: (0, import_fields25.checkbox)({ defaultValue: false, access: { update: () => false } }),
+        imageUrl: (0, import_fields25.text)({ ui: { description: "Legacy storefront image URL or local asset path" }, db: { isNullable: true } }),
+        primaryImageUrl: (0, import_fields25.virtual)({
+          field: import_core23.graphql.field({
+            type: import_core23.graphql.String,
             resolve: async (item, _args, context) => {
               const menuItem = await context.query.MenuItem.findOne({
                 where: { id: String(item.id) },
@@ -1467,7 +1645,7 @@ var init_MenuItem = __esm({
             }
           })
         }),
-        menuItemImages: (0, import_fields22.relationship)({
+        menuItemImages: (0, import_fields25.relationship)({
           ref: "MenuItemImage.menuItems",
           many: true,
           ui: {
@@ -1480,10 +1658,10 @@ var init_MenuItem = __esm({
             linkToItem: false
           }
         }),
-        prepTimeMinutes: (0, import_fields22.integer)({ defaultValue: 5, validation: { min: 0 } }),
-        caffeineMg: (0, import_fields22.integer)({ ui: { description: "Approximate caffeine content for drinks" } }),
-        calories: (0, import_fields22.integer)(),
-        barStation: (0, import_fields22.select)({
+        prepTimeMinutes: (0, import_fields25.integer)({ defaultValue: 5, validation: { min: 0 } }),
+        caffeineMg: (0, import_fields25.integer)({ ui: { description: "Approximate caffeine content for drinks" } }),
+        calories: (0, import_fields25.integer)(),
+        barStation: (0, import_fields25.select)({
           type: "string",
           options: [
             { label: "Espresso Bar", value: "espresso_bar" },
@@ -1494,7 +1672,7 @@ var init_MenuItem = __esm({
           ],
           defaultValue: "espresso_bar"
         }),
-        temperatureOptions: (0, import_fields22.multiselect)({
+        temperatureOptions: (0, import_fields25.multiselect)({
           type: "string",
           options: [
             { label: "Hot", value: "hot" },
@@ -1503,7 +1681,7 @@ var init_MenuItem = __esm({
           ],
           defaultValue: ["hot"]
         }),
-        dietaryFlags: (0, import_fields22.multiselect)({
+        dietaryFlags: (0, import_fields25.multiselect)({
           type: "string",
           options: [
             { label: "Vegan", value: "vegan" },
@@ -1514,7 +1692,7 @@ var init_MenuItem = __esm({
           ],
           defaultValue: []
         }),
-        serviceWindows: (0, import_fields22.multiselect)({
+        serviceWindows: (0, import_fields25.multiselect)({
           type: "string",
           options: [
             { label: "Morning", value: "morning" },
@@ -1524,20 +1702,20 @@ var init_MenuItem = __esm({
           ],
           defaultValue: ["all_day"]
         }),
-        displayPrice: (0, import_fields22.virtual)({
+        displayPrice: (0, import_fields25.virtual)({
           label: "Price",
-          field: import_core20.graphql.field({
-            type: import_core20.graphql.String,
+          field: import_core23.graphql.field({
+            type: import_core23.graphql.String,
             resolve(item) {
               const price2 = typeof item.price === "number" ? item.price : 0;
               return `$${((price2 || 0) / 100).toFixed(2)}`;
             }
           })
         }),
-        category: (0, import_fields22.relationship)({ ref: "MenuCategory.menuItems" }),
+        category: (0, import_fields25.relationship)({ ref: "MenuCategory.menuItems" }),
         // Modifier parent and order-line history are lifecycle links: only the menu
         // commands (manageCoffeeMenu) and checkout write them, never a raw connect/disconnect.
-        modifiers: (0, import_fields22.relationship)({
+        modifiers: (0, import_fields25.relationship)({
           ref: "MenuItemModifier.menuItem",
           many: true,
           access: { create: () => false, update: () => false },
@@ -1548,13 +1726,13 @@ var init_MenuItem = __esm({
             createView: { fieldMode: "hidden" }
           }
         }),
-        orderItems: (0, import_fields22.relationship)({
+        orderItems: (0, import_fields25.relationship)({
           ref: "OrderItem.menuItem",
           many: true,
           access: { create: () => false, update: () => false },
           ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } }
         }),
-        inventoryItem: (0, import_fields22.relationship)({ ref: "InventoryItem.menuItems" }),
+        inventoryItem: (0, import_fields25.relationship)({ ref: "InventoryItem.menuItems" }),
         ...trackingFields
       }
     });
@@ -1562,15 +1740,15 @@ var init_MenuItem = __esm({
 });
 
 // features/keystone/models/MenuItemImage.ts
-var import_core21, import_fields23, MenuItemImage;
+var import_core24, import_fields26, MenuItemImage;
 var init_MenuItemImage = __esm({
   "features/keystone/models/MenuItemImage.ts"() {
     "use strict";
-    import_core21 = require("@keystone-6/core");
-    import_fields23 = require("@keystone-6/core/fields");
+    import_core24 = require("@keystone-6/core");
+    import_fields26 = require("@keystone-6/core/fields");
     init_access();
     init_trackingFields();
-    MenuItemImage = (0, import_core21.list)({
+    MenuItemImage = (0, import_core24.list)({
       access: {
         operation: {
           query: permissions.canReadProducts,
@@ -1580,17 +1758,19 @@ var init_MenuItemImage = __esm({
         }
       },
       ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageProducts(args),
         listView: {
           initialColumns: ["image", "imagePath", "altText", "menuItems"]
         }
       },
       fields: {
-        image: (0, import_fields23.image)({ storage: "my_images" }),
-        imagePath: (0, import_fields23.text)({ validation: { isRequired: true } }),
-        altText: (0, import_fields23.text)(),
-        order: (0, import_fields23.integer)({ defaultValue: 0 }),
-        menuItems: (0, import_fields23.relationship)({ ref: "MenuItem.menuItemImages", many: true, ui: { displayMode: "count" } }),
-        metadata: (0, import_fields23.json)(),
+        image: (0, import_fields26.image)({ storage: "my_images" }),
+        imagePath: (0, import_fields26.text)({ validation: { isRequired: true } }),
+        altText: (0, import_fields26.text)(),
+        order: (0, import_fields26.integer)({ defaultValue: 0 }),
+        menuItems: (0, import_fields26.relationship)({ ref: "MenuItem.menuItemImages", many: true, ui: { displayMode: "count" } }),
+        metadata: (0, import_fields26.json)(),
         ...trackingFields
       }
     });
@@ -1598,23 +1778,23 @@ var init_MenuItemImage = __esm({
 });
 
 // features/keystone/models/MenuItemModifier.ts
-var import_core22, import_access36, import_fields24, MenuItemModifier;
+var import_core25, import_access42, import_fields27, MenuItemModifier;
 var init_MenuItemModifier = __esm({
   "features/keystone/models/MenuItemModifier.ts"() {
     "use strict";
-    import_core22 = require("@keystone-6/core");
-    import_access36 = require("@keystone-6/core/access");
+    import_core25 = require("@keystone-6/core");
+    import_access42 = require("@keystone-6/core/access");
     init_access();
-    import_fields24 = require("@keystone-6/core/fields");
+    import_fields27 = require("@keystone-6/core/fields");
     init_requiredRelationship();
     init_trackingFields();
-    MenuItemModifier = (0, import_core22.list)({
+    MenuItemModifier = (0, import_core25.list)({
       access: {
         operation: {
           query: permissions.canReadProducts,
-          create: import_access36.denyAll,
-          update: import_access36.denyAll,
-          delete: import_access36.denyAll
+          create: import_access42.denyAll,
+          update: import_access42.denyAll,
+          delete: import_access42.denyAll
         }
       },
       ui: {
@@ -1626,10 +1806,10 @@ var init_MenuItemModifier = __esm({
         }
       },
       fields: {
-        idempotencyKey: (0, import_fields24.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageProducts, create: () => false, update: () => false } }),
+        idempotencyKey: (0, import_fields27.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageProducts, create: () => false, update: () => false } }),
         store: requiredStoreRelationship("StoreSetting.menuItemModifiers"),
-        name: (0, import_fields24.text)({ validation: { isRequired: true } }),
-        modifierGroup: (0, import_fields24.select)({
+        name: (0, import_fields27.text)({ validation: { isRequired: true } }),
+        modifierGroup: (0, import_fields27.select)({
           type: "string",
           options: [
             { label: "Size", value: "size" },
@@ -1645,18 +1825,18 @@ var init_MenuItemModifier = __esm({
           ],
           defaultValue: "milk"
         }),
-        modifierGroupLabel: (0, import_fields24.text)({ ui: { description: "Customer-facing group label, e.g. Milk choice" } }),
-        required: (0, import_fields24.checkbox)({ defaultValue: false }),
-        minSelections: (0, import_fields24.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        maxSelections: (0, import_fields24.integer)({ defaultValue: 1, validation: { min: 1 } }),
-        priceAdjustment: (0, import_fields24.integer)({ defaultValue: 0, ui: { description: "Cents added or removed" } }),
-        defaultSelected: (0, import_fields24.checkbox)({ defaultValue: false }),
-        inStock: (0, import_fields24.checkbox)({ defaultValue: true, access: { update: () => false } }),
-        menuItem: (0, import_fields24.relationship)({ ref: "MenuItem.modifiers", access: { create: () => false, update: () => false } }),
-        inventoryAction: (0, import_fields24.select)({ type: "string", options: ["unreviewed", "none", "add", "substitute"], defaultValue: "unreviewed" }),
-        inventoryItem: (0, import_fields24.relationship)({ ref: "InventoryItem", ui: { description: "Stable inventory consumed by this option, never matched by name." } }),
-        replacesInventoryItem: (0, import_fields24.relationship)({ ref: "InventoryItem", ui: { description: "For substitution: exact base recipe inventory to replace, in the same unit." } }),
-        inventoryQuantity: (0, import_fields24.decimal)({ precision: 18, scale: 4, defaultValue: "0", validation: { min: "0" }, ui: { description: "Add-on quantity per serving in the linked inventory item's unit." } }),
+        modifierGroupLabel: (0, import_fields27.text)({ ui: { description: "Customer-facing group label, e.g. Milk choice" } }),
+        required: (0, import_fields27.checkbox)({ defaultValue: false }),
+        minSelections: (0, import_fields27.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        maxSelections: (0, import_fields27.integer)({ defaultValue: 1, validation: { min: 1 } }),
+        priceAdjustment: (0, import_fields27.integer)({ defaultValue: 0, ui: { description: "Cents added or removed" } }),
+        defaultSelected: (0, import_fields27.checkbox)({ defaultValue: false }),
+        inStock: (0, import_fields27.checkbox)({ defaultValue: true, access: { update: () => false } }),
+        menuItem: (0, import_fields27.relationship)({ ref: "MenuItem.modifiers", access: { create: () => false, update: () => false } }),
+        inventoryAction: (0, import_fields27.select)({ type: "string", options: ["unreviewed", "none", "add", "substitute"], defaultValue: "unreviewed" }),
+        inventoryItem: (0, import_fields27.relationship)({ ref: "InventoryItem", ui: { description: "Stable inventory consumed by this option, never matched by name." } }),
+        replacesInventoryItem: (0, import_fields27.relationship)({ ref: "InventoryItem", ui: { description: "For substitution: exact base recipe inventory to replace, in the same unit." } }),
+        inventoryQuantity: (0, import_fields27.decimal)({ precision: 18, scale: 4, defaultValue: "0", validation: { min: "0" }, ui: { description: "Add-on quantity per serving in the linked inventory item's unit." } }),
         ...trackingFields
       }
     });
@@ -1664,24 +1844,24 @@ var init_MenuItemModifier = __esm({
 });
 
 // features/keystone/models/CafeOrder.ts
-var import_core23, import_access38, import_fields25, import_crypto, CafeOrder;
+var import_core26, import_access44, import_fields28, import_crypto, CafeOrder;
 var init_CafeOrder = __esm({
   "features/keystone/models/CafeOrder.ts"() {
     "use strict";
-    import_core23 = require("@keystone-6/core");
-    import_access38 = require("@keystone-6/core/access");
-    import_fields25 = require("@keystone-6/core/fields");
+    import_core26 = require("@keystone-6/core");
+    import_access44 = require("@keystone-6/core/access");
+    import_fields28 = require("@keystone-6/core/fields");
     import_crypto = __toESM(require("crypto"));
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    CafeOrder = (0, import_core23.list)({
+    CafeOrder = (0, import_core26.list)({
       access: {
         operation: {
           query: ({ session }) => permissions.canReadOrders({ session }) || permissions.canManageOrders({ session }),
-          create: import_access38.denyAll,
-          update: import_access38.denyAll,
-          delete: import_access38.denyAll
+          create: import_access44.denyAll,
+          update: import_access44.denyAll,
+          delete: import_access44.denyAll
         }
       },
       ui: {
@@ -1695,8 +1875,8 @@ var init_CafeOrder = __esm({
         }
       },
       fields: {
-        orderNumber: (0, import_fields25.text)({ validation: { isRequired: true }, isIndexed: "unique" }),
-        idempotencyKey: (0, import_fields25.text)({
+        orderNumber: (0, import_fields28.text)({ validation: { isRequired: true }, isIndexed: "unique" }),
+        idempotencyKey: (0, import_fields28.text)({
           isIndexed: "unique",
           isFilterable: false,
           isOrderable: false,
@@ -1704,14 +1884,14 @@ var init_CafeOrder = __esm({
           ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } },
           access: { read: permissions.canManageOrders, update: () => false }
         }),
-        requestFingerprint: (0, import_fields25.text)({
+        requestFingerprint: (0, import_fields28.text)({
           db: { isNullable: true },
           isFilterable: false,
           isOrderable: false,
           ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } },
           access: { read: permissions.canManageOrders, update: () => false }
         }),
-        fulfillmentType: (0, import_fields25.select)({
+        fulfillmentType: (0, import_fields28.select)({
           type: "string",
           options: [
             { label: "Pickup", value: "pickup" },
@@ -1720,7 +1900,7 @@ var init_CafeOrder = __esm({
           ],
           defaultValue: "pickup"
         }),
-        orderSource: (0, import_fields25.select)({
+        orderSource: (0, import_fields28.select)({
           type: "string",
           options: [
             { label: "Online", value: "online" },
@@ -1730,7 +1910,7 @@ var init_CafeOrder = __esm({
           ],
           defaultValue: "online"
         }),
-        status: (0, import_fields25.select)({
+        status: (0, import_fields28.select)({
           type: "string",
           access: { update: () => false },
           options: [
@@ -1746,21 +1926,21 @@ var init_CafeOrder = __esm({
           ],
           defaultValue: "open"
         }),
-        customerName: (0, import_fields25.text)(),
-        customerEmail: (0, import_fields25.text)(),
-        customerPhone: (0, import_fields25.text)(),
-        pickupName: (0, import_fields25.text)({ ui: { description: "Name called at handoff counter" } }),
-        specialInstructions: (0, import_fields25.text)({ ui: { displayMode: "textarea" } }),
-        subtotal: (0, import_fields25.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        tax: (0, import_fields25.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        tip: (0, import_fields25.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        discount: (0, import_fields25.integer)({ defaultValue: 0, validation: { min: 0 } }),
-        total: (0, import_fields25.integer)({ defaultValue: 0, validation: { min: 0 }, ui: { description: "Total in cents" } }),
+        customerName: (0, import_fields28.text)(),
+        customerEmail: (0, import_fields28.text)(),
+        customerPhone: (0, import_fields28.text)(),
+        pickupName: (0, import_fields28.text)({ ui: { description: "Name called at handoff counter" } }),
+        specialInstructions: (0, import_fields28.text)({ ui: { displayMode: "textarea" } }),
+        subtotal: (0, import_fields28.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        tax: (0, import_fields28.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        tip: (0, import_fields28.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        discount: (0, import_fields28.integer)({ defaultValue: 0, validation: { min: 0 } }),
+        total: (0, import_fields28.integer)({ defaultValue: 0, validation: { min: 0 }, ui: { description: "Total in cents" } }),
         // The total as staff read it ($4.63), for the list column next to the stored cents.
-        displayTotal: (0, import_fields25.virtual)({
+        displayTotal: (0, import_fields28.virtual)({
           label: "Total",
-          field: import_core23.graphql.field({
-            type: import_core23.graphql.String,
+          field: import_core26.graphql.field({
+            type: import_core26.graphql.String,
             resolve(item) {
               const cents2 = typeof item.total === "number" ? item.total : 0;
               const currency = typeof item.currencyCode === "string" && /^[A-Z]{3}$/.test(item.currencyCode) ? item.currencyCode : "USD";
@@ -1768,15 +1948,15 @@ var init_CafeOrder = __esm({
             }
           })
         }),
-        currencyCode: (0, import_fields25.text)({ defaultValue: "USD" }),
-        paidAt: (0, import_fields25.timestamp)(),
-        promisedAt: (0, import_fields25.timestamp)({ ui: { description: "Quoted pickup time" } }),
-        startedAt: (0, import_fields25.timestamp)(),
-        readyAt: (0, import_fields25.timestamp)(),
-        completedAt: (0, import_fields25.timestamp)(),
-        cancelledAt: (0, import_fields25.timestamp)(),
-        isRush: (0, import_fields25.checkbox)({ defaultValue: false }),
-        handoffCode: (0, import_fields25.text)({
+        currencyCode: (0, import_fields28.text)({ defaultValue: "USD" }),
+        paidAt: (0, import_fields28.timestamp)(),
+        promisedAt: (0, import_fields28.timestamp)({ ui: { description: "Quoted pickup time" } }),
+        startedAt: (0, import_fields28.timestamp)(),
+        readyAt: (0, import_fields28.timestamp)(),
+        completedAt: (0, import_fields28.timestamp)(),
+        cancelledAt: (0, import_fields28.timestamp)(),
+        isRush: (0, import_fields28.checkbox)({ defaultValue: false }),
+        handoffCode: (0, import_fields28.text)({
           hooks: {
             resolveInput: ({ operation, resolvedData }) => {
               if (operation === "create" && !resolvedData.handoffCode) {
@@ -1786,7 +1966,7 @@ var init_CafeOrder = __esm({
             }
           }
         }),
-        secretKey: (0, import_fields25.text)({
+        secretKey: (0, import_fields28.text)({
           isFilterable: false,
           isOrderable: false,
           access: { read: () => false, update: () => false },
@@ -1795,9 +1975,9 @@ var init_CafeOrder = __esm({
           }
         }),
         store: requiredStoreRelationship("StoreSetting.cafeOrders"),
-        orderAgeMinutes: (0, import_fields25.virtual)({
-          field: import_core23.graphql.field({
-            type: import_core23.graphql.Int,
+        orderAgeMinutes: (0, import_fields28.virtual)({
+          field: import_core26.graphql.field({
+            type: import_core26.graphql.Int,
             resolve(item) {
               const createdAt = item.createdAt;
               if (typeof createdAt !== "string" && !(createdAt instanceof Date)) return 0;
@@ -1805,14 +1985,15 @@ var init_CafeOrder = __esm({
             }
           })
         }),
-        customer: (0, import_fields25.relationship)({ ref: "User.cafeOrders" }),
-        orderItems: (0, import_fields25.relationship)({ ref: "OrderItem.order", many: true }),
-        payments: (0, import_fields25.relationship)({ ref: "Payment.order", many: true }),
-        paymentEvents: (0, import_fields25.relationship)({ ref: "PaymentEvent.order", many: true }),
-        stockMovements: (0, import_fields25.relationship)({ ref: "StockMovement.order", many: true }),
-        prepBatchConsumptions: (0, import_fields25.relationship)({ ref: "PrepBatchConsumption.order", many: true }),
-        loyaltyAccount: (0, import_fields25.relationship)({ ref: "LoyaltyAccount.orders" }),
-        loyaltyEvents: (0, import_fields25.relationship)({ ref: "LoyaltyEvent.order", many: true }),
+        customer: (0, import_fields28.relationship)({ ref: "User.cafeOrders" }),
+        orderItems: (0, import_fields28.relationship)({ ref: "OrderItem.order", many: true }),
+        payments: (0, import_fields28.relationship)({ ref: "Payment.order", many: true }),
+        paymentEvents: (0, import_fields28.relationship)({ ref: "PaymentEvent.order", many: true }),
+        stockMovements: (0, import_fields28.relationship)({ ref: "StockMovement.order", many: true }),
+        prepBatchConsumptions: (0, import_fields28.relationship)({ ref: "PrepBatchConsumption.order", many: true }),
+        loyaltyAccount: (0, import_fields28.relationship)({ ref: "LoyaltyAccount.orders" }),
+        loyaltyEvents: (0, import_fields28.relationship)({ ref: "LoyaltyEvent.order", many: true }),
+        subscriptionRedemptions: (0, import_fields28.relationship)({ ref: "SubscriptionRedemption.order", many: true, access: { create: import_access44.denyAll, update: import_access44.denyAll } }),
         ...trackingFields
       }
     });
@@ -1820,23 +2001,23 @@ var init_CafeOrder = __esm({
 });
 
 // features/keystone/models/OrderItem.ts
-var import_core24, import_access40, import_fields26, OrderItem;
+var import_core27, import_access46, import_fields29, OrderItem;
 var init_OrderItem = __esm({
   "features/keystone/models/OrderItem.ts"() {
     "use strict";
-    import_core24 = require("@keystone-6/core");
-    import_access40 = require("@keystone-6/core/access");
-    import_fields26 = require("@keystone-6/core/fields");
+    import_core27 = require("@keystone-6/core");
+    import_access46 = require("@keystone-6/core/access");
+    import_fields29 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    OrderItem = (0, import_core24.list)({
+    OrderItem = (0, import_core27.list)({
       access: {
         operation: {
           query: permissions.canReadOrders,
-          create: import_access40.denyAll,
-          update: import_access40.denyAll,
-          delete: import_access40.denyAll
+          create: import_access46.denyAll,
+          update: import_access46.denyAll,
+          delete: import_access46.denyAll
         }
       },
       ui: {
@@ -1849,34 +2030,34 @@ var init_OrderItem = __esm({
       },
       fields: {
         store: requiredStoreRelationship("StoreSetting.orderItems"),
-        quantity: (0, import_fields26.integer)({ defaultValue: 1, validation: { min: 1, isRequired: true } }),
-        price: (0, import_fields26.integer)({
+        quantity: (0, import_fields29.integer)({ defaultValue: 1, validation: { min: 1, isRequired: true } }),
+        price: (0, import_fields29.integer)({
           validation: { isRequired: true, min: 0 },
           ui: { description: "Unit price snapshot in cents", itemView: { fieldMode: "read" } },
           access: { update: () => false }
         }),
-        itemNameSnapshot: (0, import_fields26.text)({
+        itemNameSnapshot: (0, import_fields29.text)({
           ui: { description: "Menu item name at time of order", itemView: { fieldMode: "read" } },
           access: { update: () => false }
         }),
-        imagePathSnapshot: (0, import_fields26.text)({
+        imagePathSnapshot: (0, import_fields29.text)({
           ui: { description: "Primary menu image path at time of order", itemView: { fieldMode: "read" } },
           access: { update: () => false }
         }),
-        customizationsSummary: (0, import_fields26.text)({
+        customizationsSummary: (0, import_fields29.text)({
           ui: { displayMode: "textarea", itemView: { fieldMode: "read" } },
           access: { update: () => false }
         }),
-        modifierSnapshot: (0, import_fields26.json)({
+        modifierSnapshot: (0, import_fields29.json)({
           defaultValue: [],
           ui: { description: "Selected modifier names, groups, and price adjustments at time of order", itemView: { fieldMode: "read" } },
           access: { update: () => false }
         }),
-        specialInstructions: (0, import_fields26.text)({
+        specialInstructions: (0, import_fields29.text)({
           ui: { displayMode: "textarea", itemView: { fieldMode: "read" } },
           access: { update: () => false }
         }),
-        barStatus: (0, import_fields26.select)({
+        barStatus: (0, import_fields29.select)({
           type: "string",
           access: { update: () => false },
           options: [
@@ -1889,7 +2070,7 @@ var init_OrderItem = __esm({
           ],
           defaultValue: "new"
         }),
-        station: (0, import_fields26.select)({
+        station: (0, import_fields29.select)({
           type: "string",
           access: { update: () => false },
           options: [
@@ -1901,13 +2082,13 @@ var init_OrderItem = __esm({
           ],
           defaultValue: "espresso_bar"
         }),
-        queuedAt: (0, import_fields26.timestamp)({ access: { update: () => false } }),
-        startedAt: (0, import_fields26.timestamp)({ access: { update: () => false } }),
-        readyAt: (0, import_fields26.timestamp)({ access: { update: () => false } }),
-        handedOffAt: (0, import_fields26.timestamp)({ access: { update: () => false } }),
-        totalPrice: (0, import_fields26.virtual)({
-          field: import_core24.graphql.field({
-            type: import_core24.graphql.Int,
+        queuedAt: (0, import_fields29.timestamp)({ access: { update: () => false } }),
+        startedAt: (0, import_fields29.timestamp)({ access: { update: () => false } }),
+        readyAt: (0, import_fields29.timestamp)({ access: { update: () => false } }),
+        handedOffAt: (0, import_fields29.timestamp)({ access: { update: () => false } }),
+        totalPrice: (0, import_fields29.virtual)({
+          field: import_core27.graphql.field({
+            type: import_core27.graphql.Int,
             resolve(item) {
               const price2 = typeof item.price === "number" ? item.price : 0;
               const quantity = typeof item.quantity === "number" ? item.quantity : 1;
@@ -1915,9 +2096,9 @@ var init_OrderItem = __esm({
             }
           })
         }),
-        order: (0, import_fields26.relationship)({ ref: "CafeOrder.orderItems" }),
-        menuItem: (0, import_fields26.relationship)({ ref: "MenuItem.orderItems" }),
-        appliedModifiers: (0, import_fields26.relationship)({ ref: "MenuItemModifier", many: true }),
+        order: (0, import_fields29.relationship)({ ref: "CafeOrder.orderItems" }),
+        menuItem: (0, import_fields29.relationship)({ ref: "MenuItem.orderItems" }),
+        appliedModifiers: (0, import_fields29.relationship)({ ref: "MenuItemModifier", many: true }),
         ...trackingFields
       }
     });
@@ -1925,44 +2106,44 @@ var init_OrderItem = __esm({
 });
 
 // features/keystone/models/Payment.ts
-var import_core25, import_access42, import_core26, import_fields27, Payment;
+var import_core28, import_access48, import_core29, import_fields30, Payment;
 var init_Payment = __esm({
   "features/keystone/models/Payment.ts"() {
     "use strict";
-    import_core25 = require("@keystone-6/core");
-    import_access42 = require("@keystone-6/core/access");
-    import_core26 = require("@keystone-6/core");
-    import_fields27 = require("@keystone-6/core/fields");
+    import_core28 = require("@keystone-6/core");
+    import_access48 = require("@keystone-6/core/access");
+    import_core29 = require("@keystone-6/core");
+    import_fields30 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    Payment = (0, import_core25.list)({
+    Payment = (0, import_core28.list)({
       access: {
         operation: {
           query: permissions.canReadPayments,
-          create: import_access42.denyAll,
-          update: import_access42.denyAll,
-          delete: import_access42.denyAll
+          create: import_access48.denyAll,
+          update: import_access48.denyAll,
+          delete: import_access48.denyAll
         }
       },
       ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["order", "status", "method", "displayAmount", "processedAt"] } },
       fields: {
-        idempotencyKey: (0, import_fields27.text)({
+        idempotencyKey: (0, import_fields30.text)({
           isIndexed: "unique",
           db: { isNullable: true },
           ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } },
           access: { read: permissions.canManagePayments, update: () => false }
         }),
-        refundIdempotencyKey: (0, import_fields27.text)({
+        refundIdempotencyKey: (0, import_fields30.text)({
           isIndexed: "unique",
           db: { isNullable: true },
           access: { read: permissions.canManagePayments, update: () => false },
           ui: { itemView: { fieldMode: "read" }, createView: { fieldMode: "hidden" } }
         }),
-        refundedAmount: (0, import_fields27.integer)({ defaultValue: 0, validation: { min: 0 }, access: { update: () => false } }),
-        refundReason: (0, import_fields27.text)({ access: { update: () => false } }),
-        refundedAt: (0, import_fields27.timestamp)({ access: { update: () => false } }),
-        status: (0, import_fields27.select)({
+        refundedAmount: (0, import_fields30.integer)({ defaultValue: 0, validation: { min: 0 }, access: { update: () => false } }),
+        refundReason: (0, import_fields30.text)({ access: { update: () => false } }),
+        refundedAt: (0, import_fields30.timestamp)({ access: { update: () => false } }),
+        status: (0, import_fields30.select)({
           type: "string",
           access: { update: () => false },
           options: [
@@ -1975,7 +2156,7 @@ var init_Payment = __esm({
           ],
           defaultValue: "pending"
         }),
-        method: (0, import_fields27.select)({
+        method: (0, import_fields30.select)({
           type: "string",
           options: [
             { label: "Card", value: "card" },
@@ -1985,13 +2166,13 @@ var init_Payment = __esm({
           ],
           defaultValue: "card"
         }),
-        amount: (0, import_fields27.integer)({ validation: { isRequired: true, min: 0 }, ui: { description: "Amount in cents" } }),
-        currencyCode: (0, import_fields27.text)({ defaultValue: "USD" }),
+        amount: (0, import_fields30.integer)({ validation: { isRequired: true, min: 0 }, ui: { description: "Amount in cents" } }),
+        currencyCode: (0, import_fields30.text)({ defaultValue: "USD" }),
         // The amount as staff read it ($5.39), next to the stored cents.
-        displayAmount: (0, import_fields27.virtual)({
+        displayAmount: (0, import_fields30.virtual)({
           label: "Amount",
-          field: import_core26.graphql.field({
-            type: import_core26.graphql.String,
+          field: import_core29.graphql.field({
+            type: import_core29.graphql.String,
             resolve(item) {
               const cents2 = typeof item.amount === "number" ? item.amount : 0;
               const currency = typeof item.currencyCode === "string" && /^[A-Z]{3}$/.test(item.currencyCode) ? item.currencyCode : "USD";
@@ -1999,17 +2180,17 @@ var init_Payment = __esm({
             }
           })
         }),
-        provider: (0, import_fields27.text)({ defaultValue: "manual" }),
-        providerPaymentId: (0, import_fields27.text)(),
-        failureMessage: (0, import_fields27.text)(),
-        processedAt: (0, import_fields27.timestamp)(),
+        provider: (0, import_fields30.text)({ defaultValue: "manual" }),
+        providerPaymentId: (0, import_fields30.text)(),
+        failureMessage: (0, import_fields30.text)(),
+        processedAt: (0, import_fields30.timestamp)(),
         store: requiredStoreRelationship("StoreSetting.payments"),
-        order: (0, import_fields27.relationship)({ ref: "CafeOrder.payments" }),
-        customer: (0, import_fields27.relationship)({ ref: "User.payments" }),
-        paymentProvider: (0, import_fields27.relationship)({ ref: "PaymentProvider.paymentRecords" }),
-        events: (0, import_fields27.relationship)({ ref: "PaymentEvent.payment", many: true }),
-        registerShift: (0, import_fields27.relationship)({ ref: "RegisterShift.payments" }),
-        refundRegisterShift: (0, import_fields27.relationship)({ ref: "RegisterShift", access: { create: import_access42.denyAll, update: import_access42.denyAll }, ui: { description: "Actual payout shift; original sale shift and its close remain unchanged." } }),
+        order: (0, import_fields30.relationship)({ ref: "CafeOrder.payments" }),
+        customer: (0, import_fields30.relationship)({ ref: "User.payments" }),
+        paymentProvider: (0, import_fields30.relationship)({ ref: "PaymentProvider.paymentRecords" }),
+        events: (0, import_fields30.relationship)({ ref: "PaymentEvent.payment", many: true }),
+        registerShift: (0, import_fields30.relationship)({ ref: "RegisterShift.payments" }),
+        refundRegisterShift: (0, import_fields30.relationship)({ ref: "RegisterShift", access: { create: import_access48.denyAll, update: import_access48.denyAll }, ui: { description: "Actual payout shift; original sale shift and its close remain unchanged." } }),
         ...trackingFields
       }
     });
@@ -2017,23 +2198,23 @@ var init_Payment = __esm({
 });
 
 // features/keystone/models/PaymentEvent.ts
-var import_core27, import_access44, import_fields28, PaymentEvent;
+var import_core30, import_access50, import_fields31, PaymentEvent;
 var init_PaymentEvent = __esm({
   "features/keystone/models/PaymentEvent.ts"() {
     "use strict";
-    import_core27 = require("@keystone-6/core");
-    import_access44 = require("@keystone-6/core/access");
-    import_fields28 = require("@keystone-6/core/fields");
+    import_core30 = require("@keystone-6/core");
+    import_access50 = require("@keystone-6/core/access");
+    import_fields31 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    PaymentEvent = (0, import_core27.list)({
+    PaymentEvent = (0, import_core30.list)({
       access: {
         operation: {
           query: permissions.canReadPayments,
-          create: import_access44.denyAll,
-          update: import_access44.denyAll,
-          delete: import_access44.denyAll
+          create: import_access50.denyAll,
+          update: import_access50.denyAll,
+          delete: import_access50.denyAll
         }
       },
       ui: {
@@ -2043,12 +2224,12 @@ var init_PaymentEvent = __esm({
         listView: { initialColumns: ["providerCode", "eventType", "status", "processedAt"] }
       },
       fields: {
-        replayKey: (0, import_fields28.text)({ isIndexed: "unique", validation: { isRequired: true } }),
-        providerCode: (0, import_fields28.text)({ validation: { isRequired: true } }),
-        providerEventId: (0, import_fields28.text)({ validation: { isRequired: true } }),
-        eventType: (0, import_fields28.text)({ validation: { isRequired: true } }),
-        payloadHash: (0, import_fields28.text)({ validation: { isRequired: true } }),
-        status: (0, import_fields28.select)({
+        replayKey: (0, import_fields31.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        providerCode: (0, import_fields31.text)({ validation: { isRequired: true } }),
+        providerEventId: (0, import_fields31.text)({ validation: { isRequired: true } }),
+        eventType: (0, import_fields31.text)({ validation: { isRequired: true } }),
+        payloadHash: (0, import_fields31.text)({ validation: { isRequired: true } }),
+        status: (0, import_fields31.select)({
           type: "string",
           options: [
             { label: "Processed", value: "processed" },
@@ -2056,10 +2237,10 @@ var init_PaymentEvent = __esm({
           ],
           validation: { isRequired: true }
         }),
-        processedAt: (0, import_fields28.timestamp)({ defaultValue: { kind: "now" } }),
+        processedAt: (0, import_fields31.timestamp)({ defaultValue: { kind: "now" } }),
         store: requiredStoreRelationship("StoreSetting.paymentEvents"),
-        order: (0, import_fields28.relationship)({ ref: "CafeOrder.paymentEvents" }),
-        payment: (0, import_fields28.relationship)({ ref: "Payment.events" }),
+        order: (0, import_fields31.relationship)({ ref: "CafeOrder.paymentEvents" }),
+        payment: (0, import_fields31.relationship)({ ref: "Payment.events" }),
         ...trackingFields
       }
     });
@@ -2067,16 +2248,16 @@ var init_PaymentEvent = __esm({
 });
 
 // features/keystone/models/PaymentProvider.ts
-var import_core28, import_access46, import_fields29, PaymentProvider;
+var import_core31, import_access52, import_fields32, PaymentProvider;
 var init_PaymentProvider = __esm({
   "features/keystone/models/PaymentProvider.ts"() {
     "use strict";
-    import_core28 = require("@keystone-6/core");
-    import_access46 = require("@keystone-6/core/access");
-    import_fields29 = require("@keystone-6/core/fields");
+    import_core31 = require("@keystone-6/core");
+    import_access52 = require("@keystone-6/core/access");
+    import_fields32 = require("@keystone-6/core/fields");
     init_access();
     init_trackingFields();
-    PaymentProvider = (0, import_core28.list)({
+    PaymentProvider = (0, import_core31.list)({
       access: {
         operation: {
           query: ({ session }) => permissions.canReadPayments({ session }) || permissions.canManagePayments({ session }),
@@ -2085,10 +2266,14 @@ var init_PaymentProvider = __esm({
           delete: permissions.canManagePayments
         }
       },
-      ui: { listView: { initialColumns: ["name", "code", "isInstalled"] } },
+      ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManagePayments(args),
+        listView: { initialColumns: ["name", "code", "isInstalled"] }
+      },
       fields: {
-        name: (0, import_fields29.text)({ validation: { isRequired: true } }),
-        code: (0, import_fields29.text)({
+        name: (0, import_fields32.text)({ validation: { isRequired: true } }),
+        code: (0, import_fields32.text)({
           isIndexed: "unique",
           validation: {
             isRequired: true,
@@ -2099,13 +2284,13 @@ var init_PaymentProvider = __esm({
           },
           ui: { description: "Must match a server-owned static payment adapter code" }
         }),
-        isInstalled: (0, import_fields29.checkbox)({ defaultValue: false }),
-        metadata: (0, import_fields29.json)({
+        isInstalled: (0, import_fields32.checkbox)({ defaultValue: false }),
+        metadata: (0, import_fields32.json)({
           defaultValue: {},
           ui: { description: "Non-secret display/configuration metadata only. Credentials are read from environment variables." }
         }),
         // Payments are linked from the payment side; the inverse is not a second writer of payment evidence.
-        paymentRecords: (0, import_fields29.relationship)({ ref: "Payment.paymentProvider", many: true, access: { create: import_access46.denyAll, update: import_access46.denyAll }, ui: { itemView: { fieldMode: "read" } } }),
+        paymentRecords: (0, import_fields32.relationship)({ ref: "Payment.paymentProvider", many: true, access: { create: import_access52.denyAll, update: import_access52.denyAll }, ui: { itemView: { fieldMode: "read" } } }),
         ...trackingFields
       }
     });
@@ -2113,16 +2298,16 @@ var init_PaymentProvider = __esm({
 });
 
 // features/keystone/models/InventoryItem.ts
-var import_core29, import_fields30, InventoryItem;
+var import_core32, import_fields33, InventoryItem;
 var init_InventoryItem = __esm({
   "features/keystone/models/InventoryItem.ts"() {
     "use strict";
-    import_core29 = require("@keystone-6/core");
-    import_fields30 = require("@keystone-6/core/fields");
+    import_core32 = require("@keystone-6/core");
+    import_fields33 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    InventoryItem = (0, import_core29.list)({
+    InventoryItem = (0, import_core32.list)({
       access: {
         operation: {
           query: permissions.canReadInventory,
@@ -2149,11 +2334,15 @@ var init_InventoryItem = __esm({
           }
         }
       },
-      ui: { listView: { initialColumns: ["name", "category", "currentStock", "unit", "reorderPoint"] } },
+      ui: {
+        // Create shows only to roles the server lets create (no dead-end form).
+        hideCreate: (args) => !permissions.canManageInventory(args),
+        listView: { initialColumns: ["name", "category", "currentStock", "unit", "reorderPoint"] }
+      },
       fields: {
-        name: (0, import_fields30.text)({ validation: { isRequired: true } }),
+        name: (0, import_fields33.text)({ validation: { isRequired: true } }),
         store: requiredStoreRelationship("StoreSetting.inventoryItems"),
-        category: (0, import_fields30.select)({
+        category: (0, import_fields33.select)({
           type: "string",
           options: [
             { label: "Coffee", value: "coffee" },
@@ -2166,7 +2355,7 @@ var init_InventoryItem = __esm({
           ],
           defaultValue: "coffee"
         }),
-        unit: (0, import_fields30.select)({
+        unit: (0, import_fields33.select)({
           type: "string",
           options: [
             { label: "Each", value: "each" },
@@ -2179,17 +2368,17 @@ var init_InventoryItem = __esm({
           defaultValue: "each"
         }),
         // Stock changes only through receiving, prep, sales and waste, each with a stock movement.
-        currentStock: (0, import_fields30.decimal)({ defaultValue: "0", access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
-        reorderPoint: (0, import_fields30.decimal)({ defaultValue: "0" }),
-        parLevel: (0, import_fields30.decimal)({ defaultValue: "0" }),
-        costPerUnit: (0, import_fields30.integer)({ defaultValue: 0, validation: { min: 0 }, ui: { description: "Cost in cents" } }),
-        supplierName: (0, import_fields30.text)(),
-        sku: (0, import_fields30.text)(),
-        menuItems: (0, import_fields30.relationship)({ ref: "MenuItem.inventoryItem", many: true }),
-        stockMovements: (0, import_fields30.relationship)({ ref: "StockMovement.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
-        inventoryLots: (0, import_fields30.relationship)({ ref: "InventoryLot.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
-        purchaseOrders: (0, import_fields30.relationship)({ ref: "PurchaseOrder.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
-        wasteLogs: (0, import_fields30.relationship)({ ref: "WasteLog.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
+        currentStock: (0, import_fields33.decimal)({ defaultValue: "0", access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
+        reorderPoint: (0, import_fields33.decimal)({ defaultValue: "0" }),
+        parLevel: (0, import_fields33.decimal)({ defaultValue: "0" }),
+        costPerUnit: (0, import_fields33.integer)({ defaultValue: 0, validation: { min: 0 }, ui: { description: "Cost in cents" } }),
+        supplierName: (0, import_fields33.text)(),
+        sku: (0, import_fields33.text)(),
+        menuItems: (0, import_fields33.relationship)({ ref: "MenuItem.inventoryItem", many: true }),
+        stockMovements: (0, import_fields33.relationship)({ ref: "StockMovement.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
+        inventoryLots: (0, import_fields33.relationship)({ ref: "InventoryLot.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
+        purchaseOrders: (0, import_fields33.relationship)({ ref: "PurchaseOrder.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
+        wasteLogs: (0, import_fields33.relationship)({ ref: "WasteLog.inventoryItem", many: true, access: { create: () => false, update: () => false }, ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } } }),
         ...trackingFields
       }
     });
@@ -2197,23 +2386,23 @@ var init_InventoryItem = __esm({
 });
 
 // features/keystone/models/StockMovement.ts
-var import_core30, import_access49, import_fields31, StockMovement;
+var import_core33, import_access55, import_fields34, StockMovement;
 var init_StockMovement = __esm({
   "features/keystone/models/StockMovement.ts"() {
     "use strict";
-    import_core30 = require("@keystone-6/core");
-    import_access49 = require("@keystone-6/core/access");
-    import_fields31 = require("@keystone-6/core/fields");
+    import_core33 = require("@keystone-6/core");
+    import_access55 = require("@keystone-6/core/access");
+    import_fields34 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    StockMovement = (0, import_core30.list)({
+    StockMovement = (0, import_core33.list)({
       access: {
         operation: {
           query: permissions.canReadInventory,
-          create: import_access49.denyAll,
-          update: import_access49.denyAll,
-          delete: import_access49.denyAll
+          create: import_access55.denyAll,
+          update: import_access55.denyAll,
+          delete: import_access55.denyAll
         }
       },
       ui: {
@@ -2223,8 +2412,8 @@ var init_StockMovement = __esm({
         listView: { initialColumns: ["inventoryItem", "type", "quantity", "reason"] }
       },
       fields: {
-        idempotencyKey: (0, import_fields31.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageInventory, create: () => false, update: () => false } }),
-        type: (0, import_fields31.select)({
+        idempotencyKey: (0, import_fields34.text)({ isIndexed: "unique", db: { isNullable: true }, access: { read: permissions.canManageInventory, create: () => false, update: () => false } }),
+        type: (0, import_fields34.select)({
           type: "string",
           options: [
             { label: "Received", value: "received" },
@@ -2236,17 +2425,17 @@ var init_StockMovement = __esm({
           ],
           defaultValue: "adjustment"
         }),
-        quantity: (0, import_fields31.decimal)({ validation: { isRequired: true } }),
-        reason: (0, import_fields31.text)(),
-        notes: (0, import_fields31.text)({ ui: { displayMode: "textarea" } }),
+        quantity: (0, import_fields34.decimal)({ validation: { isRequired: true } }),
+        reason: (0, import_fields34.text)(),
+        notes: (0, import_fields34.text)({ ui: { displayMode: "textarea" } }),
         store: requiredStoreRelationship("StoreSetting.stockMovements"),
         inventoryItem: requiredRelationship("InventoryItem.stockMovements", "inventoryItem", "InventoryItem"),
-        order: (0, import_fields31.relationship)({ ref: "CafeOrder.stockMovements" }),
-        purchaseOrder: (0, import_fields31.relationship)({ ref: "PurchaseOrder.stockMovements" }),
-        inventoryLot: (0, import_fields31.relationship)({ ref: "InventoryLot.stockMovements" }),
-        prepBatch: (0, import_fields31.relationship)({ ref: "PrepBatch.stockMovements" }),
-        wasteLog: (0, import_fields31.relationship)({ ref: "WasteLog.stockMovements" }),
-        createdBy: (0, import_fields31.relationship)({ ref: "User" }),
+        order: (0, import_fields34.relationship)({ ref: "CafeOrder.stockMovements" }),
+        purchaseOrder: (0, import_fields34.relationship)({ ref: "PurchaseOrder.stockMovements" }),
+        inventoryLot: (0, import_fields34.relationship)({ ref: "InventoryLot.stockMovements" }),
+        prepBatch: (0, import_fields34.relationship)({ ref: "PrepBatch.stockMovements" }),
+        wasteLog: (0, import_fields34.relationship)({ ref: "WasteLog.stockMovements" }),
+        createdBy: (0, import_fields34.relationship)({ ref: "User" }),
         ...trackingFields
       }
     });
@@ -2254,33 +2443,33 @@ var init_StockMovement = __esm({
 });
 
 // features/keystone/models/LoyaltyAccount.ts
-var import_core31, import_access51, import_fields32, LoyaltyAccount;
+var import_core34, import_access57, import_fields35, LoyaltyAccount;
 var init_LoyaltyAccount = __esm({
   "features/keystone/models/LoyaltyAccount.ts"() {
     "use strict";
-    import_core31 = require("@keystone-6/core");
-    import_access51 = require("@keystone-6/core/access");
-    import_fields32 = require("@keystone-6/core/fields");
+    import_core34 = require("@keystone-6/core");
+    import_access57 = require("@keystone-6/core/access");
+    import_fields35 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    LoyaltyAccount = (0, import_core31.list)({
+    LoyaltyAccount = (0, import_core34.list)({
       access: {
         operation: {
           query: permissions.canReadLoyalty,
-          create: import_access51.denyAll,
-          update: import_access51.denyAll,
-          delete: import_access51.denyAll
+          create: import_access57.denyAll,
+          update: import_access57.denyAll,
+          delete: import_access57.denyAll
         }
       },
       ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["customerName", "customerEmail", "status", "pointsBalance", "drinkCredits", "tier"] } },
       fields: {
         store: requiredStoreRelationship("StoreSetting.loyaltyAccounts"),
-        customerName: (0, import_fields32.text)({ ui: { description: "Guest-facing name for loyalty lookup when no user account is attached" } }),
-        customerEmail: (0, import_fields32.text)({ isIndexed: "unique", ui: { description: "Email used for pickup loyalty lookup" } }),
-        customerPhone: (0, import_fields32.text)(),
-        marketingOptIn: (0, import_fields32.checkbox)({ defaultValue: false }),
-        status: (0, import_fields32.select)({
+        customerName: (0, import_fields35.text)({ ui: { description: "Guest-facing name for loyalty lookup when no user account is attached" } }),
+        customerEmail: (0, import_fields35.text)({ isIndexed: "unique", ui: { description: "Email used for pickup loyalty lookup" } }),
+        customerPhone: (0, import_fields35.text)(),
+        marketingOptIn: (0, import_fields35.checkbox)({ defaultValue: false }),
+        status: (0, import_fields35.select)({
           type: "string",
           options: [
             { label: "Active", value: "active" },
@@ -2289,7 +2478,7 @@ var init_LoyaltyAccount = __esm({
           ],
           defaultValue: "active"
         }),
-        tier: (0, import_fields32.select)({
+        tier: (0, import_fields35.select)({
           type: "string",
           options: [
             { label: "Regular", value: "regular" },
@@ -2298,27 +2487,27 @@ var init_LoyaltyAccount = __esm({
           ],
           defaultValue: "regular"
         }),
-        pointsBalance: (0, import_fields32.integer)({ defaultValue: 0 }),
-        lifetimePoints: (0, import_fields32.integer)({ defaultValue: 0 }),
-        drinkCredits: (0, import_fields32.integer)({ defaultValue: 0 }),
-        visits: (0, import_fields32.integer)({ defaultValue: 0 }),
-        lastVisitAt: (0, import_fields32.timestamp)(),
-        firstVisitAt: (0, import_fields32.timestamp)(),
-        notes: (0, import_fields32.text)({ ui: { displayMode: "textarea" } }),
-        customer: (0, import_fields32.relationship)({ ref: "User.loyaltyAccount" }),
-        orders: (0, import_fields32.relationship)({ ref: "CafeOrder.loyaltyAccount", many: true }),
-        events: (0, import_fields32.relationship)({ ref: "LoyaltyEvent.account", many: true }),
-        displayName: (0, import_fields32.virtual)({
-          field: import_core31.graphql.field({
-            type: import_core31.graphql.String,
+        pointsBalance: (0, import_fields35.integer)({ defaultValue: 0 }),
+        lifetimePoints: (0, import_fields35.integer)({ defaultValue: 0 }),
+        drinkCredits: (0, import_fields35.integer)({ defaultValue: 0 }),
+        visits: (0, import_fields35.integer)({ defaultValue: 0 }),
+        lastVisitAt: (0, import_fields35.timestamp)(),
+        firstVisitAt: (0, import_fields35.timestamp)(),
+        notes: (0, import_fields35.text)({ ui: { displayMode: "textarea" } }),
+        customer: (0, import_fields35.relationship)({ ref: "User.loyaltyAccount" }),
+        orders: (0, import_fields35.relationship)({ ref: "CafeOrder.loyaltyAccount", many: true }),
+        events: (0, import_fields35.relationship)({ ref: "LoyaltyEvent.account", many: true }),
+        displayName: (0, import_fields35.virtual)({
+          field: import_core34.graphql.field({
+            type: import_core34.graphql.String,
             resolve(item) {
               return typeof item.customerName === "string" && item.customerName ? item.customerName : typeof item.customerEmail === "string" && item.customerEmail ? item.customerEmail : "Guest account";
             }
           })
         }),
-        nextRewardProgress: (0, import_fields32.virtual)({
-          field: import_core31.graphql.field({
-            type: import_core31.graphql.Int,
+        nextRewardProgress: (0, import_fields35.virtual)({
+          field: import_core34.graphql.field({
+            type: import_core34.graphql.Int,
             resolve(item) {
               const pointsBalance = typeof item.pointsBalance === "number" ? item.pointsBalance : 0;
               return Math.min(100, Math.floor((pointsBalance || 0) % 100 / 100 * 100));
@@ -2332,27 +2521,27 @@ var init_LoyaltyAccount = __esm({
 });
 
 // features/keystone/models/LoyaltyEvent.ts
-var import_core32, import_access53, import_fields33, LoyaltyEvent;
+var import_core35, import_access59, import_fields36, LoyaltyEvent;
 var init_LoyaltyEvent = __esm({
   "features/keystone/models/LoyaltyEvent.ts"() {
     "use strict";
-    import_core32 = require("@keystone-6/core");
-    import_access53 = require("@keystone-6/core/access");
-    import_fields33 = require("@keystone-6/core/fields");
+    import_core35 = require("@keystone-6/core");
+    import_access59 = require("@keystone-6/core/access");
+    import_fields36 = require("@keystone-6/core/fields");
     init_access();
     init_trackingFields();
-    LoyaltyEvent = (0, import_core32.list)({
+    LoyaltyEvent = (0, import_core35.list)({
       access: {
         operation: {
           query: permissions.canReadLoyalty,
-          create: import_access53.denyAll,
-          update: import_access53.denyAll,
-          delete: import_access53.denyAll
+          create: import_access59.denyAll,
+          update: import_access59.denyAll,
+          delete: import_access59.denyAll
         }
       },
       ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["account", "type", "pointsDelta", "drinkCreditsDelta", "order"] } },
       fields: {
-        type: (0, import_fields33.select)({
+        type: (0, import_fields36.select)({
           type: "string",
           options: [
             { label: "Earned", value: "earned" },
@@ -2363,12 +2552,12 @@ var init_LoyaltyEvent = __esm({
           ],
           defaultValue: "earned"
         }),
-        pointsDelta: (0, import_fields33.integer)({ defaultValue: 0 }),
-        drinkCreditsDelta: (0, import_fields33.integer)({ defaultValue: 0 }),
-        note: (0, import_fields33.text)({ ui: { displayMode: "textarea" } }),
-        account: (0, import_fields33.relationship)({ ref: "LoyaltyAccount.events" }),
-        order: (0, import_fields33.relationship)({ ref: "CafeOrder.loyaltyEvents" }),
-        createdBy: (0, import_fields33.relationship)({ ref: "User" }),
+        pointsDelta: (0, import_fields36.integer)({ defaultValue: 0 }),
+        drinkCreditsDelta: (0, import_fields36.integer)({ defaultValue: 0 }),
+        note: (0, import_fields36.text)({ ui: { displayMode: "textarea" } }),
+        account: (0, import_fields36.relationship)({ ref: "LoyaltyAccount.events" }),
+        order: (0, import_fields36.relationship)({ ref: "CafeOrder.loyaltyEvents" }),
+        createdBy: (0, import_fields36.relationship)({ ref: "User" }),
         ...trackingFields
       }
     });
@@ -2379,25 +2568,25 @@ var init_LoyaltyEvent = __esm({
 function dollars(cents2) {
   return `$${(Number(cents2 || 0) / 100).toFixed(2)}`;
 }
-var import_core33, import_access55, import_fields34, GiftCard;
+var import_core36, import_access61, import_fields37, GiftCard;
 var init_GiftCard = __esm({
   "features/keystone/models/GiftCard.ts"() {
     "use strict";
-    import_core33 = require("@keystone-6/core");
-    import_access55 = require("@keystone-6/core/access");
-    import_fields34 = require("@keystone-6/core/fields");
+    import_core36 = require("@keystone-6/core");
+    import_access61 = require("@keystone-6/core/access");
+    import_fields37 = require("@keystone-6/core/fields");
     init_access();
     init_requiredRelationship();
     init_trackingFields();
-    GiftCard = (0, import_core33.list)({
+    GiftCard = (0, import_core36.list)({
       access: {
-        operation: { query: permissions.canReadPayments, create: import_access55.denyAll, update: import_access55.denyAll, delete: import_access55.denyAll }
+        operation: { query: permissions.canReadPayments, create: import_access61.denyAll, update: import_access61.denyAll, delete: import_access61.denyAll }
       },
       ui: { hideCreate: true, hideDelete: true, itemView: { defaultFieldMode: "read" }, listView: { initialColumns: ["code", "status", "amountLoaded", "balanceLeft", "recipientName", "expiresAt"] } },
       fields: {
         store: requiredStoreRelationship("StoreSetting.giftCards"),
-        code: (0, import_fields34.text)({ isIndexed: "unique", validation: { isRequired: true } }),
-        status: (0, import_fields34.select)({
+        code: (0, import_fields37.text)({ isIndexed: "unique", validation: { isRequired: true } }),
+        status: (0, import_fields37.select)({
           type: "string",
           options: [
             { label: "Awaiting payment", value: "pending" },
@@ -2408,22 +2597,22 @@ var init_GiftCard = __esm({
           defaultValue: "pending"
         }),
         // Stored in cents for the ledger; staff read the dollar amounts below.
-        initialValue: (0, import_fields34.integer)({ validation: { isRequired: true, min: 0 }, ui: { itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } } }),
-        balance: (0, import_fields34.integer)({ validation: { isRequired: true, min: 0 }, ui: { itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } } }),
-        amountLoaded: (0, import_fields34.virtual)({ label: "Amount loaded", field: import_core33.graphql.field({ type: import_core33.graphql.String, resolve: (item) => dollars(item.initialValue) }) }),
-        balanceLeft: (0, import_fields34.virtual)({ label: "Balance", field: import_core33.graphql.field({ type: import_core33.graphql.String, resolve: (item) => dollars(item.balance) }) }),
-        currencyCode: (0, import_fields34.text)({ defaultValue: "USD" }),
-        purchaserName: (0, import_fields34.text)(),
-        purchaserEmail: (0, import_fields34.text)(),
-        recipientName: (0, import_fields34.text)(),
-        recipientEmail: (0, import_fields34.text)(),
-        message: (0, import_fields34.text)({ ui: { displayMode: "textarea" } }),
-        providerPaymentId: (0, import_fields34.text)({ isIndexed: true, access: { read: permissions.canManagePayments } }),
-        refundedAt: (0, import_fields34.timestamp)(),
-        expiresAt: (0, import_fields34.timestamp)(),
-        activatedAt: (0, import_fields34.timestamp)(),
-        emailedAt: (0, import_fields34.timestamp)(),
-        ledger: (0, import_fields34.json)({ defaultValue: [] }),
+        initialValue: (0, import_fields37.integer)({ validation: { isRequired: true, min: 0 }, ui: { itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } } }),
+        balance: (0, import_fields37.integer)({ validation: { isRequired: true, min: 0 }, ui: { itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } } }),
+        amountLoaded: (0, import_fields37.virtual)({ label: "Amount loaded", field: import_core36.graphql.field({ type: import_core36.graphql.String, resolve: (item) => dollars(item.initialValue) }) }),
+        balanceLeft: (0, import_fields37.virtual)({ label: "Balance", field: import_core36.graphql.field({ type: import_core36.graphql.String, resolve: (item) => dollars(item.balance) }) }),
+        currencyCode: (0, import_fields37.text)({ defaultValue: "USD" }),
+        purchaserName: (0, import_fields37.text)(),
+        purchaserEmail: (0, import_fields37.text)(),
+        recipientName: (0, import_fields37.text)(),
+        recipientEmail: (0, import_fields37.text)(),
+        message: (0, import_fields37.text)({ ui: { displayMode: "textarea" } }),
+        providerPaymentId: (0, import_fields37.text)({ isIndexed: true, access: { read: permissions.canManagePayments } }),
+        refundedAt: (0, import_fields37.timestamp)(),
+        expiresAt: (0, import_fields37.timestamp)(),
+        activatedAt: (0, import_fields37.timestamp)(),
+        emailedAt: (0, import_fields37.timestamp)(),
+        ledger: (0, import_fields37.json)({ defaultValue: [] }),
         ...trackingFields
       }
     });
@@ -2449,6 +2638,9 @@ var init_models = __esm({
     init_WasteLog();
     init_CateringOrder();
     init_Subscription();
+    init_SubscriptionPlan();
+    init_SubscriptionCharge();
+    init_SubscriptionRedemption();
     init_PosOrder();
     init_RegisterShift();
     init_CashMovement();
@@ -2499,6 +2691,9 @@ var init_models = __esm({
       WasteLog,
       CateringOrder,
       Subscription,
+      SubscriptionPlan,
+      SubscriptionCharge,
+      SubscriptionRedemption,
       PosOrder,
       RegisterShift,
       CashMovement,
@@ -2553,17 +2748,17 @@ async function registerCoffeeCustomer(_root, args, context) {
   }
 }
 async function getCoffeeCustomerOrders(_root, args, context) {
-  const customerId = context.session?.listKey === "User" ? context.session.itemId : null;
-  if (!customerId) throw new Error("Sign in to view orders");
+  const customerId2 = context.session?.listKey === "User" ? context.session.itemId : null;
+  if (!customerId2) throw new Error("Sign in to view orders");
   let anchor;
   if (args.after) {
     if (args.after.length > 200) throw new Error("Invalid order cursor");
-    anchor = await context.prisma.cafeOrder.findFirst({ where: { id: args.after, customerId }, select: { id: true, createdAt: true } });
+    anchor = await context.prisma.cafeOrder.findFirst({ where: { id: args.after, customerId: customerId2 }, select: { id: true, createdAt: true } });
     if (!anchor) throw new Error("Invalid order cursor");
   }
   const rows = await context.prisma.cafeOrder.findMany({
     where: {
-      customerId,
+      customerId: customerId2,
       ...anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {}
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -2573,11 +2768,11 @@ async function getCoffeeCustomerOrders(_root, args, context) {
   return { orders: rows.slice(0, 20), nextCursor: rows.length > 20 ? rows[19].id : null };
 }
 async function updateCoffeeCustomerProfile(_root, args, context) {
-  const customerId = context.session?.listKey === "User" ? String(context.session.itemId) : null;
-  if (!customerId) throw new Error("Sign in to edit your profile");
+  const customerId2 = context.session?.listKey === "User" ? String(context.session.itemId) : null;
+  if (!customerId2) throw new Error("Sign in to edit your profile");
   const input = profile.safeParse(args);
   if (!input.success) throw new Error("Enter a name and a valid phone number");
-  await context.db.User.updateOne({ where: { id: customerId }, data: { name: input.data.name, phone: input.data.phone || "" } });
+  await context.db.User.updateOne({ where: { id: customerId2 }, data: { name: input.data.name, phone: input.data.phone || "" } });
   return true;
 }
 var import_zod2, registration, profile;
@@ -2729,6 +2924,8 @@ var init_coffeeBoundarySchema = __esm({
     subtotal: Int!
     tax: Int!
     tip: Int
+    discount: Int
+    discountLabel: String
     total: Int!
     currencyCode: String!
     specialInstructions: String
@@ -2759,6 +2956,7 @@ var init_coffeeBoundarySchema = __esm({
     subtotal: Int!
     tax: Int!
     tip: Int
+    discount: Int
     total: Int!
     currencyCode: String!
     secretKey: String!
@@ -2904,6 +3102,7 @@ var init_coffeeBoundarySchema = __esm({
   }
   type CoffeePosProjection {
     operatorId: ID!
+    membershipsInUse: Boolean!
     storeId: ID!
     items: [CoffeeMenuItemProjection!]!
     hasMore: Boolean!
@@ -2919,11 +3118,26 @@ var init_coffeeBoundarySchema = __esm({
     unitPrice: Int!
     lineTotal: Int!
   }
+  type CafeOrderQuoteMembership {
+    subscriptionId: ID!
+    planName: String!
+    entitled: Boolean!
+    applied: Boolean!
+    discount: Int!
+    drinks: Int!
+    remainingToday: Int
+    remainingThisPeriod: Int
+    note: String!
+  }
   type CafeOrderQuote {
     subtotal: Int!
     tax: Int!
     tip: Int!
     total: Int!
+    discount: Int!
+    drinkCredits: Int!
+    drinkCreditValue: Int!
+    membership: CafeOrderQuoteMembership
     currencyCode: String!
     quoteFingerprint: String!
     estimatedPickupMinutes: Int!
@@ -3040,12 +3254,12 @@ var init_coffeeBoundarySchema = __esm({
   }
 
   extend type Query {
-    getCoffeeOrderQueue(search: String, status: String, fulfillment: String, includeCompleted: Boolean = true, activeCursor: String, historyCursor: String): CoffeeOrderQueueProjection!
+    getCoffeeOrderQueue(search: String, status: String, fulfillment: String, includeCompleted: Boolean = true, includeActive: Boolean = true, todayOnly: Boolean = false, activeCursor: String, historyCursor: String): CoffeeOrderQueueProjection!
     getCoffeeKdsBoard(cursor: String, limit: Int = 100): CoffeeKdsProjection!
     getCoffeeMenuManager(search: String, categoryId: ID, cursor: String, limit: Int = 50): CoffeeManagedMenuProjection!
     getCoffeeMenuInventoryOptions(search: String, limit: Int = 25): CoffeeMenuInventoryOptions!
     getCoffeePosRegister(search: String, categoryId: ID, cursor: String, limit: Int = 48): CoffeePosProjection!
-    quoteCafeOrder(items: [CafePickupOrderItemInput!]!, tipCents: Int, requestedPickupMinutes: Int): CafeOrderQuote!
+    quoteCafeOrder(items: [CafePickupOrderItemInput!]!, tipCents: Int, requestedPickupMinutes: Int, redeemDrinkCredit: Boolean, useSubscription: Boolean, subscriptionId: ID): CafeOrderQuote!
     getCoffeeReports(period: String, startDate: String, endDate: String, lowStockPage: Int): CoffeeReportsProjection!
     getCoffeeOperations(receiptCursor: String, purchaseSupplierSearch: String, purchaseSupplierCursor: String, purchaseInventorySearch: String, purchaseInventoryCursor: String, inventoryWasteSearch: String, inventoryWasteCursor: String, prepBatchSearch: String, prepBatchCursor: String, recipeSearch: String, recipeCursor: String, staffSearch: String, staffCursor: String, shiftCursor: String): CoffeeOperationsProjection!
   }
@@ -3217,6 +3431,7 @@ var init_providerError = __esm({
 // features/integrations/payment/stripe.ts
 var stripe_exports = {};
 __export(stripe_exports, {
+  SUBSCRIPTION_PURPOSE: () => SUBSCRIPTION_PURPOSE,
   capturePaymentFunction: () => capturePaymentFunction,
   classifyStripeEvent: () => classifyStripeEvent,
   createHostedCheckout: () => createHostedCheckout,
@@ -3226,20 +3441,23 @@ __export(stripe_exports, {
   getPaymentStatusFunction: () => getPaymentStatusFunction,
   handleWebhookFunction: () => handleWebhookFunction,
   readHostedCheckout: () => readHostedCheckout,
-  refundPaymentFunction: () => refundPaymentFunction
+  refundPaymentFunction: () => refundPaymentFunction,
+  stripeRequest: () => stripeRequest,
+  subscriptionEventOf: () => subscriptionEventOf
 });
 function secretKey() {
   const secret = process.env.STRIPE_SECRET_KEY;
   if (!secret) throw new Error("Stripe is not configured");
   return secret;
 }
-async function stripeRequest(path, body, idempotencyKey) {
+async function stripeRequest(path, body, idempotencyKey, apiVersion) {
   const response = await fetch(`${STRIPE_API}${path}`, {
     method: body ? "POST" : "GET",
     headers: {
       Authorization: `Bearer ${secretKey()}`,
       ...body ? { "Content-Type": "application/x-www-form-urlencoded" } : {},
-      ...idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}
+      ...idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+      ...apiVersion ? { "Stripe-Version": apiVersion } : {}
     },
     body,
     signal: AbortSignal.timeout(1e4)
@@ -3357,15 +3575,15 @@ async function readHostedCheckout(sessionId) {
 }
 function verifyStripeSignature(rawBody, signatureHeader) {
   const parts = signatureHeader.split(",").map((part) => part.trim().split("=", 2));
-  const timestamp19 = parts.find(([key]) => key === "t")?.[1];
+  const timestamp21 = parts.find(([key]) => key === "t")?.[1];
   const signatures = parts.filter(([key]) => key === "v1").map(([, value]) => value);
-  if (!timestamp19 || signatures.length === 0 || !/^\d+$/.test(timestamp19)) {
+  if (!timestamp21 || signatures.length === 0 || !/^\d+$/.test(timestamp21)) {
     throw new Error("Invalid Stripe signature header");
   }
-  if (Math.abs(Date.now() / 1e3 - Number(timestamp19)) > SIGNATURE_TOLERANCE_SECONDS) {
+  if (Math.abs(Date.now() / 1e3 - Number(timestamp21)) > SIGNATURE_TOLERANCE_SECONDS) {
     throw new Error("Stale Stripe webhook signature");
   }
-  const expected = (0, import_node_crypto2.createHmac)("sha256", process.env.STRIPE_WEBHOOK_SECRET || "").update(`${timestamp19}.${rawBody}`).digest();
+  const expected = (0, import_node_crypto2.createHmac)("sha256", process.env.STRIPE_WEBHOOK_SECRET || "").update(`${timestamp21}.${rawBody}`).digest();
   if (!process.env.STRIPE_WEBHOOK_SECRET) throw new Error("Stripe webhook is not configured");
   const valid = signatures.some((signature) => {
     if (!/^[a-f0-9]{64}$/i.test(signature)) return false;
@@ -3380,6 +3598,32 @@ function classifyStripeEvent(type, object = {}) {
   if (type === "payment_intent.payment_failed" || type === "payment_intent.canceled" || type === "checkout.session.async_payment_failed" || type === "checkout.session.expired") return "failed";
   return "ignored";
 }
+function subscriptionEventOf(type, object) {
+  const record = object;
+  if (type.startsWith("checkout.session.")) {
+    if (record.mode !== "subscription" || record.metadata?.purpose !== SUBSCRIPTION_PURPOSE) return null;
+    return { localSubscriptionId: record.metadata?.subscriptionId || null, stripeSubscriptionId: asId(record.subscription), invoiceId: asId(record.invoice), refund: null };
+  }
+  if (type.startsWith("customer.subscription.")) {
+    if (record.metadata?.purpose !== SUBSCRIPTION_PURPOSE) return null;
+    return { localSubscriptionId: record.metadata?.subscriptionId || null, stripeSubscriptionId: asId(record.id), invoiceId: asId(record.latest_invoice), refund: null };
+  }
+  if (type.startsWith("invoice.")) {
+    const details = record.subscription_details || record.parent?.subscription_details || null;
+    const stripeSubscriptionId = asId(record.subscription) || asId(details?.subscription);
+    if (!stripeSubscriptionId) return null;
+    const metadata = details?.metadata || {};
+    if (metadata.purpose && metadata.purpose !== SUBSCRIPTION_PURPOSE) return null;
+    return { localSubscriptionId: metadata.subscriptionId || null, stripeSubscriptionId, invoiceId: asId(record.id), refund: null };
+  }
+  if (type === "charge.refunded") {
+    const paymentIntentId = asId(record.payment_intent);
+    const amountRefunded = Number(record.amount_refunded);
+    if (!paymentIntentId || !Number.isSafeInteger(amountRefunded) || amountRefunded < 0) return null;
+    return { localSubscriptionId: null, stripeSubscriptionId: null, invoiceId: null, refund: { paymentIntentId, amountRefunded } };
+  }
+  return null;
+}
 async function handleWebhookFunction(input) {
   verifyStripeSignature(input.rawBody, input.headers["stripe-signature"] || "");
   const event = JSON.parse(input.rawBody);
@@ -3392,6 +3636,7 @@ async function handleWebhookFunction(input) {
     eventId,
     eventType,
     providerPaymentId,
+    subscription: subscriptionEventOf(eventType, object),
     paymentId: object.metadata?.paymentId || null,
     giftCardId: object.metadata?.purpose === "gift_card" ? object.metadata?.giftCardId || null : null,
     orderId: object.metadata?.orderId || null,
@@ -3400,7 +3645,7 @@ async function handleWebhookFunction(input) {
     currencyCode: object.currency || null
   };
 }
-var import_node_crypto2, STRIPE_API, SIGNATURE_TOLERANCE_SECONDS;
+var import_node_crypto2, STRIPE_API, SIGNATURE_TOLERANCE_SECONDS, SUBSCRIPTION_PURPOSE, asId;
 var init_stripe = __esm({
   "features/integrations/payment/stripe.ts"() {
     "use strict";
@@ -3408,6 +3653,8 @@ var init_stripe = __esm({
     init_providerError();
     STRIPE_API = "https://api.stripe.com/v1";
     SIGNATURE_TOLERANCE_SECONDS = 300;
+    SUBSCRIPTION_PURPOSE = "coffee_subscription";
+    asId = (value) => typeof value === "string" ? value : value && typeof value === "object" && typeof value.id === "string" ? value.id : null;
   }
 });
 
@@ -3433,6 +3680,357 @@ var init_onlinePaymentRelease = __esm({
   "features/keystone/mutations/onlinePaymentRelease.ts"() {
     "use strict";
     init_cafeCustomerError();
+  }
+});
+
+// features/keystone/mutations/loyaltyLink.ts
+function normalizeLoyaltyEmail(email) {
+  return email?.trim().toLowerCase() || null;
+}
+function loyaltyLinkDecision(input) {
+  const { account, user } = input;
+  if (!account || !user?.id) return "skip";
+  if (account.customerId) return account.customerId === user.id ? "linked" : "skip";
+  const email = normalizeLoyaltyEmail(user.email);
+  if (!email || email !== normalizeLoyaltyEmail(account.customerEmail)) return "skip";
+  if (user.loyaltyAccountId && user.loyaltyAccountId !== account.id) return "skip";
+  return "link";
+}
+var init_loyaltyLink = __esm({
+  "features/keystone/mutations/loyaltyLink.ts"() {
+    "use strict";
+  }
+});
+
+// features/keystone/mutations/drinkCreditRedemption.ts
+async function ownRewardsAccount(prisma, session, storeId) {
+  if (session?.listKey !== "User" || !session.itemId) return null;
+  const user = await prisma.user.findUnique({ where: { id: session.itemId }, select: { id: true, email: true, loyaltyAccount: { select: { id: true } } } });
+  if (!user) return null;
+  const email = normalizeLoyaltyEmail(user.email);
+  const account = user.loyaltyAccount?.id ? await prisma.loyaltyAccount.findUnique({ where: { id: user.loyaltyAccount.id } }) : email ? await prisma.loyaltyAccount.findFirst({ where: { customerEmail: email, customerId: null } }) : null;
+  if (!account || String(account.storeId || "") !== storeId) return null;
+  return account;
+}
+function redeemableAccount(account) {
+  if (!account) throw cafeCustomerError("Sign in to the account that holds your rewards to use a free drink");
+  if ((account.status || "active") !== "active") throw cafeCustomerError("This rewards account is paused or closed");
+  if (Number(account.drinkCredits || 0) < 1) throw cafeCustomerError("You don't have a free drink to use yet");
+  return account;
+}
+async function redeemDrinkCreditInTx(tx, input) {
+  const found = redeemableAccount(await ownRewardsAccount(tx, input.session, input.storeId));
+  await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `loyalty-account:${String(found.customerEmail)}`);
+  const account = redeemableAccount(await ownRewardsAccount(tx, input.session, input.storeId));
+  const spent = await tx.loyaltyAccount.updateMany({ where: { id: account.id, drinkCredits: { gte: 1 } }, data: { drinkCredits: { decrement: 1 } } });
+  if (spent.count !== 1) throw cafeCustomerError("You don't have a free drink to use yet");
+  await tx.loyaltyEvent.create({
+    data: { accountId: account.id, orderId: input.orderId, type: "redeemed", pointsDelta: 0, drinkCreditsDelta: -1, note: `Free drink (${input.discount} cents) on order ${input.orderNumber}` }
+  });
+  return account.id;
+}
+async function restoreDrinkCreditInTx(tx, order, why) {
+  const redeemed = await tx.loyaltyEvent.findMany({ where: { orderId: order.id, type: "redeemed" }, take: 2, select: { id: true, accountId: true, drinkCreditsDelta: true } });
+  if (!redeemed.length) return false;
+  const restored = await tx.loyaltyEvent.findFirst({ where: { orderId: order.id, type: "refund_reversal", note: { startsWith: RESTORED_NOTE } }, select: { id: true } });
+  if (restored) return false;
+  const accountId = String(redeemed[0].accountId);
+  const account = await tx.loyaltyAccount.findUnique({ where: { id: accountId }, select: { id: true, customerEmail: true } });
+  if (!account) throw new Error("The rewards account behind this order's free drink requires reconciliation");
+  await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `loyalty-account:${String(account.customerEmail)}`);
+  const credits = redeemed.reduce((sum, event) => sum - Number(event.drinkCreditsDelta || 0), 0);
+  await tx.loyaltyAccount.update({ where: { id: accountId }, data: { drinkCredits: { increment: credits } } });
+  await tx.loyaltyEvent.create({
+    data: { accountId, orderId: order.id, type: "refund_reversal", pointsDelta: 0, drinkCreditsDelta: credits, note: `${RESTORED_NOTE}: order ${order.orderNumber} ${why}` }
+  });
+  return true;
+}
+var RESTORED_NOTE;
+var init_drinkCreditRedemption = __esm({
+  "features/keystone/mutations/drinkCreditRedemption.ts"() {
+    "use strict";
+    init_cafeCustomerError();
+    init_loyaltyLink();
+    RESTORED_NOTE = "Drink credit restored";
+  }
+});
+
+// features/keystone/mutations/drinkStations.ts
+var DRINK_STATIONS;
+var init_drinkStations = __esm({
+  "features/keystone/mutations/drinkStations.ts"() {
+    "use strict";
+    DRINK_STATIONS = ["espresso_bar", "cold_bar", "brew_bar"];
+  }
+});
+
+// features/keystone/mutations/subscriptionPolicy.ts
+function subscriptionPlanErrors(plan, eligibleItemCount) {
+  const errors = [];
+  const name2 = typeof plan.name === "string" ? plan.name.trim() : "";
+  if (!name2) errors.push("Give the plan a name");
+  if (name2.length > 80) errors.push("Keep the plan name under 80 characters");
+  const price2 = Number(plan.priceCents);
+  if (!Number.isSafeInteger(price2) || price2 < SUBSCRIPTION_PRICE_LIMITS.min || price2 > SUBSCRIPTION_PRICE_LIMITS.max) errors.push("Price must be between $1 and $1,000");
+  if (!SUBSCRIPTION_INTERVALS.includes(plan.billingInterval)) errors.push("Choose weekly or monthly billing");
+  const percent = Number(plan.percentOff);
+  if (!Number.isSafeInteger(percent) || percent < 1 || percent > 100) errors.push("The discount must be a whole percent from 1 to 100");
+  if (!SUBSCRIPTION_ITEM_SCOPES.includes(plan.itemScope)) errors.push("Choose which items the plan covers");
+  if (plan.itemScope === "selected_items" && eligibleItemCount < 1) errors.push("Choose at least one item the plan covers");
+  if (eligibleItemCount > MAX_ELIGIBLE_ITEMS) errors.push(`A plan can cover at most ${MAX_ELIGIBLE_ITEMS} chosen items`);
+  if (!SUBSCRIPTION_EXTRAS_POLICIES.includes(plan.extrasPolicy)) errors.push("Choose how size, milk and extras are charged");
+  const daily = wholeOrNull(plan.dailyLimit);
+  if (daily !== null && (!Number.isSafeInteger(daily) || daily < 1 || daily > 50)) errors.push("Drinks per day must be between 1 and 50, or blank for no daily limit");
+  const cycle = wholeOrNull(plan.cycleLimit);
+  if (cycle !== null && (!Number.isSafeInteger(cycle) || cycle < 1 || cycle > 2e3)) errors.push("Drinks per billing period must be between 1 and 2000, or blank for no limit");
+  const gap = Number(plan.minMinutesBetween ?? 0);
+  if (!Number.isSafeInteger(gap) || gap < 0 || gap > 1440) errors.push("Time between drinks must be between 0 and 1440 minutes");
+  if (daily === null && cycle === null && gap === 0 && percent === 100) errors.push("An included-drink plan needs at least one limit: per day, per billing period, or time between drinks");
+  return errors;
+}
+function termsFromPlan(plan, eligibleItemIds, currencyCode) {
+  const errors = subscriptionPlanErrors(plan, eligibleItemIds.length);
+  if (errors.length) throw new Error(`Subscription plan is not valid: ${errors[0]}`);
+  return {
+    planId: String(plan.id || ""),
+    planName: String(plan.name).trim(),
+    priceCents: Number(plan.priceCents),
+    billingInterval: plan.billingInterval,
+    currencyCode: String(currencyCode || "USD").toUpperCase(),
+    percentOff: Number(plan.percentOff),
+    itemScope: plan.itemScope,
+    eligibleItemIds: plan.itemScope === "selected_items" ? [...new Set(eligibleItemIds)].sort() : [],
+    extrasPolicy: plan.extrasPolicy,
+    dailyLimit: wholeOrNull(plan.dailyLimit),
+    cycleLimit: wholeOrNull(plan.cycleLimit),
+    minMinutesBetween: Number(plan.minMinutesBetween ?? 0)
+  };
+}
+function readSubscriptionTerms(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value;
+  const ids = Array.isArray(raw.eligibleItemIds) ? raw.eligibleItemIds.filter((id) => typeof id === "string") : [];
+  try {
+    return { ...termsFromPlan({ ...raw, id: raw.planId, name: raw.planName }, ids, String(raw.currencyCode || "USD")) };
+  } catch {
+    return null;
+  }
+}
+function storeDayKey(at, timezone) {
+  const format = (zone) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  try {
+    return format(timezone || "America/New_York");
+  } catch {
+    return format("UTC");
+  }
+}
+function subscriptionEntitlement(record, now) {
+  const periodStart = toDate(record?.currentPeriodStart);
+  const periodEnd = toDate(record?.currentPeriodEnd);
+  const none = (reason) => ({ entitled: false, reason, periodStart, periodEnd, inGrace: false });
+  if (!record) return none("not_started");
+  if (record.status === "past_due") return none("past_due");
+  if (record.status === "cancelled" || record.status === "expired") return none("ended");
+  if (record.status !== "active" || !record.stripeSubscriptionId) return none("not_started");
+  if (!periodStart || !periodEnd || periodEnd <= periodStart) return none("no_paid_period");
+  if (!readSubscriptionTerms(record.termsSnapshot)) return none("no_terms");
+  if (now < periodStart) return none("no_paid_period");
+  if (now < periodEnd) return { entitled: true, reason: "ok", periodStart, periodEnd, inGrace: false };
+  if (!record.cancelAtPeriodEnd && now.getTime() < periodEnd.getTime() + SUBSCRIPTION_RENEWAL_GRACE_MS) return { entitled: true, reason: "ok", periodStart, periodEnd, inGrace: true };
+  return none("period_ended");
+}
+function isEligibleLine(terms, line) {
+  if (terms.itemScope === "selected_items") return terms.eligibleItemIds.includes(line.menuItemId);
+  return DRINK_STATIONS.includes(String(line.barStation || "espresso_bar"));
+}
+function unitBenefitCents(terms, line) {
+  const covered = terms.extrasPolicy === "included" ? line.unitPrice : Math.min(line.basePrice, line.unitPrice);
+  if (!Number.isSafeInteger(covered) || covered <= 0) return 0;
+  return Math.min(line.unitPrice, Math.round(covered * terms.percentOff / 100));
+}
+function subscriptionBenefit(terms, lines, usage, now) {
+  const remainingToday = terms.dailyLimit === null ? null : Math.max(0, terms.dailyLimit - usage.today);
+  const remainingPeriod = terms.cycleLimit === null ? null : Math.max(0, terms.cycleLimit - usage.period);
+  const sinceLast = usage.lastRedeemedAt ? (now.getTime() - usage.lastRedeemedAt.getTime()) / 6e4 : Infinity;
+  const waitMinutes = terms.minMinutesBetween > 0 && sinceLast < terms.minMinutesBetween ? Math.max(1, Math.ceil(terms.minMinutesBetween - sinceLast)) : 0;
+  const candidates = [];
+  for (const line of lines) {
+    if (!isEligibleLine(terms, line)) continue;
+    const discountCents = unitBenefitCents(terms, line);
+    if (discountCents <= 0) continue;
+    for (let unit = 0; unit < line.quantity && candidates.length < MAX_UNITS_PER_ORDER * 4; unit += 1) {
+      candidates.push({ lineIndex: line.index, menuItemId: line.menuItemId, unitPrice: line.unitPrice, discountCents });
+    }
+  }
+  candidates.sort((a, b) => b.discountCents - a.discountCents || a.lineIndex - b.lineIndex);
+  const caps = [];
+  if (remainingToday !== null) caps.push({ limit: remainingToday, by: "daily" });
+  if (remainingPeriod !== null) caps.push({ limit: remainingPeriod, by: "period" });
+  if (terms.minMinutesBetween > 0) caps.push({ limit: waitMinutes > 0 ? 0 : 1, by: "gap" });
+  const tightest = caps.sort((a, b) => a.limit - b.limit)[0];
+  const allowed = Math.min(MAX_UNITS_PER_ORDER, tightest ? tightest.limit : MAX_UNITS_PER_ORDER);
+  const units = candidates.slice(0, allowed);
+  return {
+    units,
+    discount: units.reduce((sum, unit) => sum + unit.discountCents, 0),
+    eligibleUnits: candidates.length,
+    remainingToday,
+    remainingPeriod,
+    waitMinutes,
+    limitedBy: !candidates.length ? "none_eligible" : units.length < candidates.length && tightest ? tightest.by : null
+  };
+}
+function formatGap(minutes) {
+  if (minutes % 60 === 0) return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+function describeSubscriptionTerms(terms, eligibleItemNames = []) {
+  const what = terms.itemScope === "all_drinks" ? "every drink on the menu" : eligibleItemNames.length && eligibleItemNames.length <= 6 ? eligibleItemNames.join(", ") : `${terms.eligibleItemIds.length} chosen menu items`;
+  const lines = [terms.percentOff === 100 ? `Included: ${what}` : `${terms.percentOff}% off ${what}`];
+  if (terms.itemScope === "all_drinks") lines.push("Food, beans and retail items are not part of the plan");
+  lines.push(terms.extrasPolicy === "included" ? "Size, milk and extras are covered the same way" : terms.percentOff === 100 ? "Size, milk and extras are charged at menu price" : "The discount applies to the menu price; size, milk and extras are charged in full");
+  if (terms.dailyLimit !== null) lines.push(`Up to ${drinks(terms.dailyLimit)} a day`);
+  if (terms.cycleLimit !== null) lines.push(`Up to ${drinks(terms.cycleLimit)} each ${perInterval(terms.billingInterval)}`);
+  if (terms.minMinutesBetween > 0) lines.push(`One drink per order, at least ${formatGap(terms.minMinutesBetween)} apart`);
+  lines.push("Online and at the counter. Not combined with a rewards free drink on the same order");
+  return lines;
+}
+function describeSubscriptionBilling(terms) {
+  return [
+    `Billed every ${perInterval(terms.billingInterval)} to your card until you cancel`,
+    "Cancel any time; your plan stays until the end of the period you paid for",
+    "No refunds for unused time",
+    "If a payment fails, the benefit stops until it is paid"
+  ];
+}
+function subscriptionStatusFromStripe(status) {
+  if (status === "active" || status === "trialing") return "active";
+  if (status === "past_due" || status === "unpaid" || status === "paused") return "past_due";
+  if (status === "canceled") return "cancelled";
+  if (status === "incomplete_expired") return "expired";
+  return "incomplete";
+}
+function normalizeMemberCode(value) {
+  const raw = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return raw.length === 8 && [...raw].every((char) => MEMBER_CODE_ALPHABET.includes(char)) ? `${raw.slice(0, 4)}-${raw.slice(4)}` : "";
+}
+var SUBSCRIPTION_INTERVALS, SUBSCRIPTION_ITEM_SCOPES, SUBSCRIPTION_EXTRAS_POLICIES, LIVE_SUBSCRIPTION_STATUSES, SUBSCRIPTION_RENEWAL_GRACE_MS, SUBSCRIPTION_PRICE_LIMITS, MAX_ELIGIBLE_ITEMS, MAX_UNITS_PER_ORDER, wholeOrNull, toDate, perInterval, drinks, MEMBER_CODE_ALPHABET;
+var init_subscriptionPolicy = __esm({
+  "features/keystone/mutations/subscriptionPolicy.ts"() {
+    "use strict";
+    init_drinkStations();
+    SUBSCRIPTION_INTERVALS = ["weekly", "monthly"];
+    SUBSCRIPTION_ITEM_SCOPES = ["all_drinks", "selected_items"];
+    SUBSCRIPTION_EXTRAS_POLICIES = ["included", "charged"];
+    LIVE_SUBSCRIPTION_STATUSES = ["active", "past_due"];
+    SUBSCRIPTION_RENEWAL_GRACE_MS = 6 * 36e5;
+    SUBSCRIPTION_PRICE_LIMITS = { min: 100, max: 1e5 };
+    MAX_ELIGIBLE_ITEMS = 500;
+    MAX_UNITS_PER_ORDER = 50;
+    wholeOrNull = (value) => value === null || value === void 0 || value === "" ? null : Number(value);
+    toDate = (value) => {
+      if (!value) return null;
+      const date = value instanceof Date ? value : new Date(value);
+      return Number.isFinite(date.getTime()) ? date : null;
+    };
+    perInterval = (interval) => interval === "weekly" ? "week" : "month";
+    drinks = (count) => count === 1 ? "1 drink" : `${count} drinks`;
+    MEMBER_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  }
+});
+
+// features/keystone/mutations/subscriptionRedemption.ts
+async function findMembership(db, storeId, selector) {
+  if (selector.subscriptionId) {
+    const row = await db.subscription.findUnique({ where: { id: selector.subscriptionId } });
+    return row && row.storeId === storeId ? row : null;
+  }
+  if (!selector.customerId) return null;
+  return db.subscription.findFirst({
+    where: { storeId, customerId: selector.customerId, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } },
+    orderBy: { createdAt: "desc" }
+  });
+}
+async function subscriptionUsage(db, subscriptionId, dayKey, periodStart) {
+  const redeemed = { subscriptionId, status: "redeemed" };
+  const [today, period, last] = await Promise.all([
+    db.subscriptionRedemption.count({ where: { ...redeemed, storeDay: dayKey } }),
+    periodStart ? db.subscriptionRedemption.count({ where: { ...redeemed, periodStart } }) : Promise.resolve(0),
+    db.subscriptionRedemption.findFirst({ where: redeemed, orderBy: { redeemedAt: "desc" }, select: { redeemedAt: true } })
+  ]);
+  return { today, period, lastRedeemedAt: last?.redeemedAt ? new Date(last.redeemedAt) : null };
+}
+async function quoteFor(db, row, lines, timezone, now) {
+  const entitlement = subscriptionEntitlement(row, now);
+  const terms = readSubscriptionTerms(row.termsSnapshot);
+  const dayKey = storeDayKey(now, timezone);
+  const base = { subscriptionId: String(row.id), planName: String(terms?.planName || row.planName || "Membership"), reason: entitlement.reason, terms, periodStart: entitlement.periodStart, dayKey };
+  if (!entitlement.entitled || !terms) return { ...base, entitled: false, benefit: null };
+  const usage = await subscriptionUsage(db, String(row.id), dayKey, entitlement.periodStart);
+  return { ...base, entitled: true, benefit: subscriptionBenefit(terms, lines, usage, now) };
+}
+async function previewMembershipBenefit(db, input) {
+  const row = await findMembership(db, input.storeId, input.selector);
+  return row ? quoteFor(db, row, input.lines, input.timezone, input.now) : null;
+}
+async function lockMembershipBenefit(tx, input) {
+  const found = await findMembership(tx, input.storeId, input.selector);
+  if (!found) return null;
+  await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", subscriptionLockKey(String(found.id)));
+  const row = await tx.subscription.findUnique({ where: { id: found.id } });
+  if (!row || row.storeId !== input.storeId) return null;
+  return quoteFor(tx, row, input.lines, input.timezone, input.now);
+}
+async function recordMembershipRedemptions(tx, quote, input) {
+  const units = quote.benefit?.units || [];
+  for (const unit of units) {
+    await tx.subscriptionRedemption.create({
+      data: {
+        storeId: input.storeId,
+        subscriptionId: quote.subscriptionId,
+        orderId: input.orderId,
+        menuItemId: unit.menuItemId,
+        itemName: input.itemNames.get(unit.lineIndex) || "",
+        unitPriceCents: unit.unitPrice,
+        discountCents: unit.discountCents,
+        status: "redeemed",
+        channel: input.channel,
+        storeDay: quote.dayKey,
+        periodStart: quote.periodStart,
+        redeemedAt: input.now,
+        recordedById: input.recordedById || null
+      }
+    });
+  }
+  return units.length;
+}
+async function restoreMembershipRedemptions(tx, orderId, why) {
+  const reversed = await tx.subscriptionRedemption.updateMany({
+    where: { orderId, status: "redeemed" },
+    data: { status: "reversed", reversedAt: /* @__PURE__ */ new Date(), reverseReason: why.slice(0, 200) }
+  });
+  return reversed.count;
+}
+function membershipNote(quote) {
+  if (!quote.entitled) {
+    if (quote.reason === "past_due") return "Membership payment failed, so the benefit is on hold until it is paid.";
+    if (quote.reason === "ended" || quote.reason === "period_ended") return "This membership has ended.";
+    return "This membership isn't active yet.";
+  }
+  const benefit = quote.benefit;
+  if (!benefit) return "";
+  if (benefit.limitedBy === "none_eligible") return "Nothing on this order is covered by the plan.";
+  if (benefit.limitedBy === "gap") return benefit.units.length ? "The plan covers one drink per order." : `The plan covers the next drink in ${benefit.waitMinutes} min.`;
+  if (benefit.limitedBy === "daily") return benefit.units.length ? "Today's limit covers part of this order." : "Today's drinks on the plan are used up.";
+  if (benefit.limitedBy === "period") return benefit.units.length ? "This billing period's limit covers part of this order." : "This billing period's drinks on the plan are used up.";
+  return "";
+}
+var subscriptionLockKey;
+var init_subscriptionRedemption = __esm({
+  "features/keystone/mutations/subscriptionRedemption.ts"() {
+    "use strict";
+    init_subscriptionPolicy();
+    subscriptionLockKey = (subscriptionId) => `coffee-subscription:${subscriptionId}`;
   }
 });
 
@@ -3538,7 +4136,7 @@ var init_coffeeKdsAuthority = __esm({
 });
 
 // features/keystone/mutations/updateCafeOrderStatus.ts
-async function releaseOrderReservations(tx, order, storeId, actorId, now) {
+async function releaseOrderReservations(tx, order, storeId, actorId, now, why = "Cancelled") {
   const reservations = await tx.stockMovement.findMany({
     where: { orderId: order.id, type: "sale" },
     orderBy: { id: "asc" },
@@ -3573,7 +4171,7 @@ async function releaseOrderReservations(tx, order, storeId, actorId, now) {
         orderId: order.id,
         type: "return",
         quantity,
-        reason: `Cancelled pickup order ${order.orderNumber}`,
+        reason: `${why} pickup order ${order.orderNumber}`,
         notes: `Released unprepared order reservation; ${lotDisposition}`,
         createdById: actorId
       }
@@ -3590,7 +4188,7 @@ async function releaseOrderReservations(tx, order, storeId, actorId, now) {
     const batch = await tx.prepBatch.findUnique({ where: { id: consumption.prepBatchId }, select: { id: true, storeId: true, quantityRemaining: true } });
     if (!batch || String(batch.storeId) !== storeId || !Number.isFinite(quantity) || quantity <= 0) throw new Error("Prepared batch reservation evidence is invalid");
     await tx.prepBatch.update({ where: { id: consumption.prepBatchId }, data: { quantityRemaining: { increment: quantity } } });
-    await tx.prepBatchConsumption.create({ data: { idempotencyKey: `cancel:${order.id}:${consumption.id}`, storeId, orderId: order.id, prepBatchId: consumption.prepBatchId, quantity: -quantity } });
+    await tx.prepBatchConsumption.create({ data: { idempotencyKey: `${why === "Cancelled" ? "cancel" : why.toLowerCase()}:${order.id}:${consumption.id}`, storeId, orderId: order.id, prepBatchId: consumption.prepBatchId, quantity: -quantity } });
   }
 }
 function isCafeOrderStatus(status) {
@@ -3615,10 +4213,14 @@ async function updateCafeOrderStatus(_root, args, context) {
     const transition = evaluateTransition(CAFE_ORDER_TRANSITIONS, existing.status, status);
     if (transition.replay) return existing.id;
     if (status === "ready" || status === "completed") assertCafeOrderItemsReadyForHandoff(existing.orderItems);
-    if (status === "completed") assertCafeSettlement(existing.payments, Number(existing.total) - Number(existing.discount || 0));
+    if (status === "completed") assertCafeSettlement(existing.payments, Number(existing.total));
     if (status === "cancelled" && existing.payments.some((payment) => ["pending", "authorized", "captured"].includes(String(payment.status)))) throw new Error("Resolve the payment attempt or refund before cancelling this order");
     const now = /* @__PURE__ */ new Date();
-    if (status === "cancelled") await releaseOrderReservations(tx, existing, storeId, actorId, now);
+    if (status === "cancelled") {
+      await releaseOrderReservations(tx, existing, storeId, actorId, now);
+      await restoreDrinkCreditInTx(tx, existing, "cancelled");
+      await restoreMembershipRedemptions(tx, existing.id, "Order cancelled");
+    }
     const timestampField = statusTimestampMap[status];
     await tx.cafeOrder.update({
       where: { id: existing.id },
@@ -3650,6 +4252,8 @@ var allowedStatuses, TX_OPTIONS, ORDER_QUERY, statusTimestampMap, itemStatusMap,
 var init_updateCafeOrderStatus = __esm({
   "features/keystone/mutations/updateCafeOrderStatus.ts"() {
     "use strict";
+    init_drinkCreditRedemption();
+    init_subscriptionRedemption();
     init_access();
     init_coffeeCommandReceipt();
     init_transitionPolicy();
@@ -3683,7 +4287,7 @@ var init_updateCafeOrderStatus = __esm({
 });
 
 // features/keystone/mutations/endOfDayClose.ts
-function storeDayKey(at, timezone) {
+function storeDayKey2(at, timezone) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
   const part = (type) => parts.find((entry) => entry.type === type)?.value || "";
   return `${part("year")}-${part("month")}-${part("day")}`;
@@ -3691,11 +4295,12 @@ function storeDayKey(at, timezone) {
 function isPastDayTicket(ticket, now, timezone) {
   const due = ticket.promisedAt || ticket.createdAt;
   if (now.getTime() - due.getTime() < MIN_AGE_MS) return false;
-  return storeDayKey(due, timezone) < storeDayKey(now, timezone);
+  return storeDayKey2(due, timezone) < storeDayKey2(now, timezone);
 }
 function dayCloseOutcome(order, payments, itemStatuses) {
   if (payments.some((payment) => payment.status === "pending" || payment.status === "authorized")) return null;
-  if (hasCafeSettlement(payments, Number(order.total) - Number(order.discount || 0)) && payments.some((payment) => payment.status === "captured")) return "completed";
+  if (order.status === "open" && payments.some((payment) => payment.status === "captured")) return null;
+  if (hasCafeSettlement(payments, Number(order.total)) && payments.some((payment) => payment.status === "captured")) return "completed";
   if (payments.some((payment) => payment.status === "captured")) return null;
   const started = itemStatuses.some((status) => ["preparing", "ready", "handed_off"].includes(status));
   return started ? "no_show" : "cancelled";
@@ -3718,7 +4323,7 @@ async function closePastDayOrders(prisma, now = /* @__PURE__ */ new Date()) {
     select: { id: true, orderNumber: true, status: true, total: true, discount: true, promisedAt: true, createdAt: true }
   })).filter((ticket) => isPastDayTicket(ticket, now, timezone));
   if (!candidates.length) return null;
-  const report = { closedAt: now.toISOString(), storeDay: storeDayKey(now, timezone), completed: 0, cancelled: 0, noShow: 0, skipped: 0, orderNumbers: [] };
+  const report = { closedAt: now.toISOString(), storeDay: storeDayKey2(now, timezone), completed: 0, cancelled: 0, noShow: 0, skipped: 0, orderNumbers: [] };
   for (const ticket of candidates) {
     try {
       await releaseAbandonedOnlinePayments(prisma, ticket.id);
@@ -3730,7 +4335,11 @@ async function closePastDayOrders(prisma, now = /* @__PURE__ */ new Date()) {
         const result = dayCloseOutcome(order, order.payments, order.orderItems.map((item) => String(item.barStatus)));
         if (!result) return null;
         const status = result === "completed" ? "completed" : "cancelled";
-        if (result === "cancelled") await releaseOrderReservations(tx, order, store.id, null, now);
+        if (result === "cancelled") {
+          await releaseOrderReservations(tx, order, store.id, null, now);
+          await restoreDrinkCreditInTx(tx, order, "closed at end of day");
+          await restoreMembershipRedemptions(tx, String(order.id), "Order closed at end of day");
+        }
         await tx.cafeOrder.update({ where: { id: order.id }, data: { status, ...status === "completed" ? { completedAt: now } : { cancelledAt: now } } });
         if (order.orderItems.length) {
           await tx.orderItem.updateMany({
@@ -3789,6 +4398,8 @@ var init_endOfDayClose = __esm({
     init_coffeeCommandReceipt();
     init_coffeeOrderPolicy();
     init_onlinePaymentRelease();
+    init_drinkCreditRedemption();
+    init_subscriptionRedemption();
     init_updateCafeOrderStatus();
     DAY_CLOSE_EVENT = "orders.end_of_day_closed";
     ACTIVE = ["open", "accepted", "paid", "in_bar_queue", "preparing", "ready"];
@@ -3796,6 +4407,62 @@ var init_endOfDayClose = __esm({
     MIN_INTERVAL_MS = 5 * 6e4;
     TX_OPTIONS2 = { maxWait: 5e3, timeout: 2e4, isolationLevel: "ReadCommitted" };
     lastRun = 0;
+  }
+});
+
+// features/platform/reports/lib/businessDate.ts
+function formatter(timeZone) {
+  let value = formatters.get(timeZone);
+  if (!value) {
+    value = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    });
+    formatters.set(timeZone, value);
+  }
+  return value;
+}
+function wallClockEpoch(instant2, timeZone) {
+  const parts = Object.fromEntries(formatter(timeZone).formatToParts(new Date(instant2)).map(({ type, value }) => [type, value]));
+  return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
+}
+function isBusinessDate(value) {
+  if (typeof value !== "string") return false;
+  const match = BUSINESS_DATE.exec(value);
+  if (!match) return false;
+  const epoch = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isFinite(epoch) && new Date(epoch).toISOString().slice(0, 10) === value;
+}
+function storeBusinessDate(timeZone, now = /* @__PURE__ */ new Date()) {
+  return new Date(wallClockEpoch(now.getTime(), timeZone)).toISOString().slice(0, 10);
+}
+function addBusinessDays(date, days) {
+  const next = /* @__PURE__ */ new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+}
+function storeDayStart(date, timeZone) {
+  if (!isBusinessDate(date)) throw new Error("Business date must be a valid YYYY-MM-DD date");
+  const target = Date.parse(`${date}T00:00:00Z`);
+  let guess = target;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    guess = target - (wallClockEpoch(guess, timeZone) - guess);
+  }
+  while (new Date(wallClockEpoch(guess, timeZone)).toISOString().slice(0, 10) < date) guess += 15 * 60 * 1e3;
+  return new Date(guess);
+}
+var BUSINESS_DATE, formatters;
+var init_businessDate = __esm({
+  "features/platform/reports/lib/businessDate.ts"() {
+    "use strict";
+    BUSINESS_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+    formatters = /* @__PURE__ */ new Map();
   }
 });
 
@@ -3994,16 +4661,23 @@ function calculateCafeTax(subtotalCents, basisPoints = DEFAULT_CAFE_TAX_BASIS_PO
   if (!Number.isSafeInteger(subtotalCents) || subtotalCents < 0) throw new Error("Subtotal must be a non-negative integer amount in cents");
   return Math.round(subtotalCents * normalizeCafeTaxBasisPoints(basisPoints) / 1e4);
 }
-function calculateCafeTotals(lines, taxRateBasisPoints, tipCents) {
+function calculateCafeTotals(lines, taxRateBasisPoints, tipCents, discountCents = 0) {
   const lineTotals = lines.map((line) => {
     assertCafeMoneyCents(line.unitPrice, "Item price");
     return assertCafeMoneyCents(line.unitPrice * line.quantity, "Line total");
   });
   const subtotal = assertCafeMoneyCents(lineTotals.reduce((sum, value) => sum + value, 0), "Order subtotal");
-  const tax = assertCafeMoneyCents(calculateCafeTax(subtotal, taxRateBasisPoints), "Order tax");
+  const discount = assertCafeMoneyCents(discountCents, "Discount");
+  if (discount > subtotal) throw new Error("Discount cannot exceed the order subtotal");
+  const tax = assertCafeMoneyCents(calculateCafeTax(subtotal - discount, taxRateBasisPoints), "Order tax");
   const tip = assertCafeMoneyCents(tipCents, "Tip");
-  const total = assertCafeMoneyCents(subtotal + tax + tip, "Order total");
-  return { lineTotals, subtotal, tax, tip, total };
+  const total = assertCafeMoneyCents(subtotal - discount + tax + tip, "Order total");
+  return { lineTotals, subtotal, discount, tax, tip, total };
+}
+function drinkCreditDiscount(lines) {
+  const drinks2 = lines.filter((line) => DRINK_STATIONS.includes(String(line.barStation || "espresso_bar")));
+  if (!drinks2.length) return 0;
+  return Math.max(...drinks2.map((line) => line.unitPrice));
 }
 function cafeQuoteFingerprint(input) {
   return fingerprintInput({
@@ -4015,13 +4689,16 @@ function cafeQuoteFingerprint(input) {
     subtotal: input.subtotal,
     tax: input.tax,
     tip: input.tip,
-    total: input.total
+    total: input.total,
+    // Only a redeemed credit adds the field, so tickets without one keep their reviewed fingerprint.
+    ...input.discount ? { discount: input.discount } : {}
   });
 }
 var DEFAULT_CAFE_TAX_BASIS_POINTS, MAX_CAFE_MONEY_CENTS;
 var init_coffeePricing = __esm({
   "features/keystone/mutations/coffeePricing.ts"() {
     "use strict";
+    init_drinkStations();
     init_idempotency();
     DEFAULT_CAFE_TAX_BASIS_POINTS = 875;
     MAX_CAFE_MONEY_CENTS = 2147483647;
@@ -4316,6 +4993,800 @@ var init_cafeStorefrontPolicy = __esm({
   }
 });
 
+// features/keystone/lib/onlinePayment.ts
+function stripeKeysPresent(env = process.env) {
+  return Boolean(env.STRIPE_SECRET_KEY?.trim() && env.STRIPE_WEBHOOK_SECRET?.trim());
+}
+async function onlinePaymentReady(prisma) {
+  if (!stripeKeysPresent()) return false;
+  const provider = await prisma.paymentProvider.findUnique({ where: { code: "pp_stripe_stripe" }, select: { isInstalled: true } });
+  return provider?.isInstalled === true;
+}
+function validPaymentReturnUrl(value) {
+  if (typeof value !== "string" || value.length > 2e3) return null;
+  try {
+    const url = new URL(value);
+    if (!["https:", "http:"].includes(url.protocol) || url.pathname !== "/order-confirmed" || url.username || url.password) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+var init_onlinePayment = __esm({
+  "features/keystone/lib/onlinePayment.ts"() {
+    "use strict";
+  }
+});
+
+// features/integrations/payment/stripeSubscriptions.ts
+var stripeSubscriptions_exports = {};
+__export(stripeSubscriptions_exports, {
+  STRIPE_BILLING_API_VERSION: () => STRIPE_BILLING_API_VERSION,
+  SUBSCRIPTION_PURPOSE: () => SUBSCRIPTION_PURPOSE,
+  SUBSCRIPTION_WEBHOOK_EVENTS: () => SUBSCRIPTION_WEBHOOK_EVENTS,
+  cancelStripeSubscriptionNow: () => cancelStripeSubscriptionNow,
+  createSubscriptionCheckout: () => createSubscriptionCheckout,
+  ensureStripeCustomer: () => ensureStripeCustomer,
+  expireSubscriptionCheckout: () => expireSubscriptionCheckout,
+  invoiceGrantsPeriod: () => invoiceGrantsPeriod,
+  invoiceView: () => invoiceView,
+  listStripeWebhookEndpoints: () => listStripeWebhookEndpoints,
+  readStripeInvoice: () => readStripeInvoice,
+  readStripeSubscription: () => readStripeSubscription,
+  readSubscriptionCheckout: () => readSubscriptionCheckout,
+  saveCardThatPaysInvoices: () => saveCardThatPaysInvoices,
+  setSubscriptionCancelAtPeriodEnd: () => setSubscriptionCancelAtPeriodEnd,
+  subscriptionView: () => subscriptionView
+});
+function invoiceView(raw) {
+  const lines = Array.isArray(raw.lines?.data) ? raw.lines.data : [];
+  const planLine = lines.find((line) => line?.type === "subscription" && !line.proration);
+  const periodStart = dateOf(planLine?.period?.start);
+  const periodEnd = dateOf(planLine?.period?.end);
+  return {
+    id: String(raw.id || ""),
+    status: String(raw.status || ""),
+    subscriptionId: idOf(raw.subscription),
+    amountPaid: Number(raw.amount_paid || 0),
+    amountDue: Number(raw.amount_due || 0),
+    currency: String(raw.currency || "").toUpperCase(),
+    billingReason: String(raw.billing_reason || ""),
+    paymentIntentId: idOf(raw.payment_intent),
+    hostedInvoiceUrl: typeof raw.hosted_invoice_url === "string" ? raw.hosted_invoice_url : null,
+    attempted: Boolean(raw.attempted),
+    paidAt: dateOf(raw.status_transitions?.paid_at),
+    periodStart: periodStart && periodEnd && periodEnd > periodStart ? periodStart : null,
+    periodEnd: periodStart && periodEnd && periodEnd > periodStart ? periodEnd : null
+  };
+}
+function invoiceGrantsPeriod(invoice) {
+  return invoice.status === "paid" && ["subscription_create", "subscription_cycle"].includes(invoice.billingReason) && Boolean(invoice.periodStart && invoice.periodEnd);
+}
+function subscriptionView(raw) {
+  return {
+    id: String(raw.id || ""),
+    status: String(raw.status || ""),
+    customerId: idOf(raw.customer),
+    cancelAtPeriodEnd: Boolean(raw.cancel_at_period_end),
+    currentPeriodStart: dateOf(raw.current_period_start),
+    currentPeriodEnd: dateOf(raw.current_period_end),
+    canceledAt: dateOf(raw.canceled_at),
+    endedAt: dateOf(raw.ended_at),
+    metadata: raw.metadata && typeof raw.metadata === "object" ? raw.metadata : {},
+    savesPaidCard: raw.payment_settings?.save_default_payment_method === "on_subscription",
+    latestInvoice: raw.latest_invoice && typeof raw.latest_invoice === "object" ? invoiceView(raw.latest_invoice) : null
+  };
+}
+async function ensureStripeCustomer(input) {
+  if (input.existingId) return input.existingId;
+  const customer = await post("/customers", new URLSearchParams({ email: input.email, name: input.name, "metadata[source]": "openfront-coffee-shop", "metadata[userId]": input.userId }), `coffee-subscriber:${input.userId}:${input.email}`);
+  if (!customer.id) throw new Error("Stripe did not create a customer");
+  return String(customer.id);
+}
+async function createSubscriptionCheckout(input) {
+  const body = new URLSearchParams({
+    mode: "subscription",
+    customer: input.customerId,
+    client_reference_id: input.subscriptionId,
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": input.currencyCode.toLowerCase(),
+    "line_items[0][price_data][unit_amount]": String(input.amount),
+    "line_items[0][price_data][recurring][interval]": input.interval === "weekly" ? "week" : "month",
+    "line_items[0][price_data][recurring][interval_count]": "1",
+    "line_items[0][price_data][product_data][name]": input.productName,
+    // The accepted plan price is the charge: a promotion code could make the first invoice zero.
+    allow_promotion_codes: "false",
+    success_url: input.successUrl,
+    cancel_url: input.cancelUrl,
+    expires_at: String(Math.floor(Date.now() / 1e3) + 30 * 60)
+  });
+  for (const [key, value] of Object.entries({ purpose: SUBSCRIPTION_PURPOSE, subscriptionId: input.subscriptionId, planId: input.planId })) {
+    body.set(`metadata[${key}]`, value);
+    body.set(`subscription_data[metadata][${key}]`, value);
+  }
+  const session = await post("/checkout/sessions", body, input.idempotencyKey);
+  return { id: String(session.id || ""), url: typeof session.url === "string" ? session.url : null };
+}
+async function readSubscriptionCheckout(sessionId) {
+  const session = await get(`/checkout/sessions/${encodeURIComponent(sessionId)}`);
+  return {
+    /** open, complete or expired. */
+    status: String(session.status || ""),
+    url: typeof session.url === "string" ? session.url : null,
+    subscriptionId: idOf(session.subscription),
+    customerId: idOf(session.customer),
+    clientReferenceId: typeof session.client_reference_id === "string" ? session.client_reference_id : null,
+    purpose: String(session.metadata?.purpose || "")
+  };
+}
+async function expireSubscriptionCheckout(sessionId) {
+  try {
+    const session = await post(`/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, new URLSearchParams());
+    return String(session.status || "expired");
+  } catch {
+    return (await readSubscriptionCheckout(sessionId)).status;
+  }
+}
+async function readStripeSubscription(subscriptionId) {
+  return subscriptionView(await get(`/subscriptions/${encodeURIComponent(subscriptionId)}?expand[]=latest_invoice`));
+}
+async function readStripeInvoice(invoiceId) {
+  return invoiceView(await get(`/invoices/${encodeURIComponent(invoiceId)}`));
+}
+async function setSubscriptionCancelAtPeriodEnd(subscriptionId, cancel, idempotencyKey) {
+  return subscriptionView(await post(`/subscriptions/${encodeURIComponent(subscriptionId)}?expand[]=latest_invoice`, new URLSearchParams({ cancel_at_period_end: cancel ? "true" : "false" }), idempotencyKey));
+}
+async function cancelStripeSubscriptionNow(subscriptionId, idempotencyKey) {
+  const response = await stripeRequestDelete(`/subscriptions/${encodeURIComponent(subscriptionId)}`, idempotencyKey);
+  return String(response.status || "");
+}
+async function saveCardThatPaysInvoices(subscriptionId) {
+  await post(`/subscriptions/${encodeURIComponent(subscriptionId)}`, new URLSearchParams({ "payment_settings[save_default_payment_method]": "on_subscription" }), `coffee-sub-save-card:${subscriptionId}`);
+}
+async function listStripeWebhookEndpoints() {
+  const page = await get("/webhook_endpoints?limit=100");
+  const data = Array.isArray(page.data) ? page.data : [];
+  return data.map((endpoint2) => ({ url: String(endpoint2.url || ""), status: String(endpoint2.status || ""), events: Array.isArray(endpoint2.enabled_events) ? endpoint2.enabled_events.map(String) : [] }));
+}
+async function stripeRequestDelete(path, idempotencyKey) {
+  const secret = process.env.STRIPE_SECRET_KEY;
+  if (!secret) throw new Error("Stripe is not configured");
+  const response = await fetch(`https://api.stripe.com/v1${path}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${secret}`, "Idempotency-Key": idempotencyKey, "Stripe-Version": STRIPE_BILLING_API_VERSION },
+    signal: AbortSignal.timeout(1e4)
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new ProviderError(payload.error?.message || "Stripe request failed");
+  return payload;
+}
+var STRIPE_BILLING_API_VERSION, SUBSCRIPTION_WEBHOOK_EVENTS, idOf, dateOf, get, post;
+var init_stripeSubscriptions = __esm({
+  "features/integrations/payment/stripeSubscriptions.ts"() {
+    "use strict";
+    init_providerError();
+    init_stripe();
+    STRIPE_BILLING_API_VERSION = "2024-06-20";
+    SUBSCRIPTION_WEBHOOK_EVENTS = ["checkout.session.completed", "customer.subscription.updated", "customer.subscription.deleted", "invoice.paid", "invoice.payment_failed"];
+    idOf = (value) => typeof value === "string" ? value : value && typeof value === "object" && typeof value.id === "string" ? String(value.id) : null;
+    dateOf = (seconds) => typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1e3) : null;
+    get = (path) => stripeRequest(path, void 0, null, STRIPE_BILLING_API_VERSION);
+    post = (path, body, idempotencyKey) => stripeRequest(path, body, idempotencyKey, STRIPE_BILLING_API_VERSION);
+  }
+});
+
+// features/keystone/mutations/cafeSubscriptions.ts
+var cafeSubscriptions_exports = {};
+__export(cafeSubscriptions_exports, {
+  cancelCafeSubscription: () => cancelCafeSubscription,
+  confirmCafeSubscription: () => confirmCafeSubscription,
+  getCafeMembership: () => getCafeMembership,
+  getCafeMembershipPlans: () => getCafeMembershipPlans,
+  getCafeSubscriptionProgram: () => getCafeSubscriptionProgram,
+  handleCafeSubscriptionEvent: () => handleCafeSubscriptionEvent,
+  lookupCafeSubscribers: () => lookupCafeSubscribers,
+  manageCafeSubscription: () => manageCafeSubscription,
+  reconcileCafeSubscription: () => reconcileCafeSubscription,
+  refreshMembershipIfStale: () => refreshMembershipIfStale,
+  saveCafeSubscriptionPlan: () => saveCafeSubscriptionPlan,
+  setCafeSubscriptionsEnabled: () => setCafeSubscriptionsEnabled,
+  startCafeSubscriptionCheckout: () => startCafeSubscriptionCheckout
+});
+async function stripeBilling() {
+  return Promise.resolve().then(() => (init_stripeSubscriptions(), stripeSubscriptions_exports));
+}
+async function primaryStore(prisma) {
+  const store = await prisma.storeSetting.findUnique({ where: { singletonKey: "primary" }, select: { id: true, name: true, timezone: true, currencyCode: true, subscriptionsEnabled: true } });
+  if (!store) throw new Error("Primary coffee store is not configured");
+  return store;
+}
+function customerId(session) {
+  return session?.listKey === "User" && session.itemId ? session.itemId : null;
+}
+function newMemberCode() {
+  let code = "";
+  for (let index = 0; index < 8; index += 1) code += MEMBER_CODE_ALPHABET[(0, import_node_crypto5.randomInt)(MEMBER_CODE_ALPHABET.length)];
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+function subscriptionNumber(timezone, at = /* @__PURE__ */ new Date()) {
+  return `SUB-${storeDayKey(at, timezone).slice(2).replace(/-/g, "")}-${(0, import_node_crypto5.randomBytes)(3).toString("hex").toUpperCase()}`;
+}
+function accountReturnBase(value) {
+  if (typeof value !== "string" || value.length > 2e3) return null;
+  try {
+    const url = new URL(value);
+    if (!["https:", "http:"].includes(url.protocol) || url.pathname !== "/account" || url.username || url.password) return null;
+    url.search = "";
+    url.hash = "";
+    return url;
+  } catch {
+    return null;
+  }
+}
+async function planWithItems(prisma, planId) {
+  return prisma.subscriptionPlan.findUnique({ where: { id: planId }, include: { eligibleItems: { select: { id: true, name: true }, orderBy: { name: "asc" } } } });
+}
+function planTerms(plan, currencyCode) {
+  return termsFromPlan(plan, (plan.eligibleItems || []).map((item) => item.id), currencyCode);
+}
+async function eligibleNames(prisma, terms) {
+  if (terms.itemScope !== "selected_items" || !terms.eligibleItemIds.length || terms.eligibleItemIds.length > 6) return [];
+  const items = await prisma.menuItem.findMany({ where: { id: { in: terms.eligibleItemIds } }, select: { name: true }, orderBy: { name: "asc" } });
+  return items.map((item) => item.name);
+}
+function chargeStatus(invoice) {
+  if (invoice.status === "paid") return "paid";
+  if (invoice.status === "void") return "void";
+  if (invoice.status === "uncollectible") return "failed";
+  if (invoice.status === "open") return invoice.attempted ? "failed" : "open";
+  return null;
+}
+async function upsertCharge(tx, row, invoice) {
+  const status = chargeStatus(invoice);
+  if (!invoice.id || !status) return;
+  const existing = await tx.subscriptionCharge.findUnique({ where: { stripeInvoiceId: invoice.id } });
+  if (existing && existing.subscriptionId !== row.id) throw new Error("Stripe invoice is recorded against another membership");
+  const data = {
+    // A refund we recorded stays recorded; Stripe still calls the invoice paid.
+    status: existing?.status === "refunded" ? "refunded" : status,
+    amountCents: status === "paid" ? invoice.amountPaid : invoice.amountDue,
+    currencyCode: invoice.currency || "USD",
+    billingReason: invoice.billingReason,
+    stripePaymentIntentId: invoice.paymentIntentId || existing?.stripePaymentIntentId || "",
+    hostedInvoiceUrl: invoice.hostedInvoiceUrl || "",
+    periodStart: invoice.periodStart,
+    periodEnd: invoice.periodEnd,
+    paidAt: invoice.paidAt
+  };
+  if (existing) await tx.subscriptionCharge.update({ where: { id: existing.id }, data });
+  else await tx.subscriptionCharge.create({ data: { ...data, storeId: row.storeId, subscriptionId: row.id, stripeInvoiceId: invoice.id } });
+}
+async function reconcileCafeSubscription(prisma, input) {
+  const located = input.subscriptionId ? await prisma.subscription.findUnique({ where: { id: input.subscriptionId }, select: { id: true } }) : input.stripeSubscriptionId ? await prisma.subscription.findUnique({ where: { stripeSubscriptionId: input.stripeSubscriptionId }, select: { id: true } }) : null;
+  if (!located) return null;
+  const stripe = await stripeBilling();
+  const after = { saveCardFor: null };
+  const id = await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", subscriptionLockKey(located.id));
+    let row = await tx.subscription.findUnique({ where: { id: located.id } });
+    if (!row) return null;
+    const now = /* @__PURE__ */ new Date();
+    if (!row.stripeSubscriptionId) {
+      if (!row.checkoutSessionId) return row.id;
+      const session = await stripe.readSubscriptionCheckout(row.checkoutSessionId);
+      if (session.clientReferenceId !== row.id || session.purpose !== stripe.SUBSCRIPTION_PURPOSE) throw new Error("Stripe checkout does not belong to this membership");
+      if (!session.subscriptionId) {
+        await tx.subscription.update({ where: { id: row.id }, data: { lastReconciledAt: now, ...session.status === "expired" && row.status === "incomplete" ? { status: "expired" } : {} } });
+        return row.id;
+      }
+      row = await tx.subscription.update({ where: { id: row.id }, data: { stripeSubscriptionId: session.subscriptionId, stripeCustomerId: session.customerId || row.stripeCustomerId || "" } });
+    }
+    const remote = await stripe.readStripeSubscription(row.stripeSubscriptionId);
+    if (remote.metadata.subscriptionId !== row.id || remote.metadata.purpose !== stripe.SUBSCRIPTION_PURPOSE) throw new Error("Stripe subscription does not belong to this membership");
+    const invoices = [];
+    if (remote.latestInvoice) invoices.push(remote.latestInvoice);
+    if (input.invoiceId && input.invoiceId !== remote.latestInvoice?.id) {
+      const named = await stripe.readStripeInvoice(input.invoiceId);
+      if (named.subscriptionId === remote.id) invoices.push(named);
+    }
+    for (const invoice of invoices) await upsertCharge(tx, row, invoice);
+    const data = { lastReconciledAt: now, cancelAtPeriodEnd: remote.cancelAtPeriodEnd };
+    const paid = invoices.filter(stripe.invoiceGrantsPeriod).sort((a, b) => b.periodEnd.getTime() - a.periodEnd.getTime())[0];
+    const knownEnd = row.currentPeriodEnd ? new Date(row.currentPeriodEnd).getTime() : 0;
+    if (paid && paid.periodEnd.getTime() > knownEnd) {
+      data.currentPeriodStart = paid.periodStart;
+      data.currentPeriodEnd = paid.periodEnd;
+      if (!row.startsAt) data.startsAt = paid.periodStart;
+      if (row.currentPeriodEnd && row.planId) {
+        const plan = await tx.subscriptionPlan.findUnique({ where: { id: row.planId }, include: { eligibleItems: { select: { id: true } } } });
+        const accepted = readSubscriptionTerms(row.acceptedTerms);
+        if (plan && accepted && subscriptionPlanErrors(plan, plan.eligibleItems.length).length === 0) {
+          data.termsSnapshot = { ...planTerms(plan, accepted.currencyCode), priceCents: accepted.priceCents, billingInterval: accepted.billingInterval };
+        }
+      }
+      await recordCoffeeCommandReceipt(tx, {
+        storeId: row.storeId,
+        eventKey: `subscription:${row.id}:period:${paid.id}:v1`,
+        eventType: "subscription.period_paid",
+        aggregateType: "subscription",
+        aggregateId: row.id,
+        occurredAt: paid.paidAt || now,
+        payload: { subscriptionId: row.id, invoiceId: paid.id, amount: paid.amountPaid, currencyCode: paid.currency, periodStart: paid.periodStart.toISOString(), periodEnd: paid.periodEnd.toISOString() }
+      });
+    }
+    const status = row.status === "cancelled" ? "cancelled" : subscriptionStatusFromStripe(remote.status);
+    data.status = status;
+    if (status === "cancelled") {
+      data.cancelledAt = row.cancelledAt || remote.endedAt || remote.canceledAt || now;
+      data.renewsAt = null;
+      data.paymentProblemUrl = "";
+      if (row.status !== "cancelled") {
+        await recordCoffeeCommandReceipt(tx, {
+          storeId: row.storeId,
+          eventKey: `subscription:${row.id}:ended:v1`,
+          eventType: "subscription.ended",
+          aggregateType: "subscription",
+          aggregateId: row.id,
+          occurredAt: now,
+          payload: { subscriptionId: row.id, stripeSubscriptionId: remote.id, endedAt: new Date(data.cancelledAt).toISOString() }
+        });
+      }
+    } else {
+      const startsAt = data.startsAt || row.startsAt;
+      const nextCharge = remote.cancelAtPeriodEnd ? null : remote.currentPeriodEnd;
+      data.renewsAt = nextCharge && (!startsAt || nextCharge >= new Date(startsAt)) ? nextCharge : null;
+      const unpaid = status === "past_due" ? invoices.find((invoice) => invoice.status === "open" && invoice.hostedInvoiceUrl) : null;
+      data.paymentProblemUrl = unpaid?.hostedInvoiceUrl || "";
+    }
+    await tx.subscription.update({ where: { id: row.id }, data });
+    if (status === "active" && !remote.savesPaidCard) after.saveCardFor = remote.id;
+    return row.id;
+  }, RECONCILE_TX);
+  if (after.saveCardFor) {
+    await stripe.saveCardThatPaysInvoices(after.saveCardFor).catch((error) => console.error("Membership card-saving setting was not applied:", error instanceof Error ? error.message : "unknown"));
+  }
+  return id ? prisma.subscription.findUnique({ where: { id } }) : null;
+}
+async function recordChargeRefund(prisma, refund) {
+  const charge = await prisma.subscriptionCharge.findFirst({ where: { stripePaymentIntentId: refund.paymentIntentId } });
+  if (!charge) return null;
+  const refunded = Math.min(charge.amountCents, Math.max(Number(charge.refundedAmountCents || 0), refund.amountRefunded));
+  if (refunded > Number(charge.refundedAmountCents || 0)) {
+    await prisma.subscriptionCharge.update({ where: { id: charge.id }, data: { refundedAmountCents: refunded, refundedAt: charge.refundedAt || /* @__PURE__ */ new Date(), ...refunded >= charge.amountCents ? { status: "refunded" } : {} } });
+  }
+  return String(charge.subscriptionId);
+}
+async function handleCafeSubscriptionEvent(prisma, event) {
+  if (event.refund) {
+    const subscriptionId = await recordChargeRefund(prisma, event.refund);
+    return { handled: Boolean(subscriptionId), subscriptionId };
+  }
+  const storeId = await getPrimaryCoffeeStoreId(prisma);
+  const byLocal = event.localSubscriptionId ? await prisma.subscription.findUnique({ where: { id: event.localSubscriptionId }, select: { id: true, storeId: true } }) : null;
+  const target = byLocal && byLocal.storeId === storeId ? { subscriptionId: byLocal.id } : event.stripeSubscriptionId ? { stripeSubscriptionId: event.stripeSubscriptionId } : null;
+  if (!target) return { handled: false, subscriptionId: null };
+  const row = await reconcileCafeSubscription(prisma, { ...target, invoiceId: event.invoiceId });
+  return { handled: Boolean(row), subscriptionId: row ? String(row.id) : null };
+}
+async function reconcileOnRead(prisma, row, force = false) {
+  if (!row || TERMINAL.has(row.status) || !row.stripeSubscriptionId && !row.checkoutSessionId || !stripeKeysPresent()) return row;
+  const now = Date.now();
+  const lapsed = row.status === "active" && row.currentPeriodEnd && now >= new Date(row.currentPeriodEnd).getTime();
+  const due = row.status === "incomplete" || row.status === "past_due" || lapsed;
+  const recent = row.lastReconciledAt && now - new Date(row.lastReconciledAt).getTime() < READ_RECONCILE_INTERVAL_MS;
+  if (!force && (!due || recent)) return row;
+  try {
+    return await reconcileCafeSubscription(prisma, { subscriptionId: row.id }) || row;
+  } catch (error) {
+    console.error("Membership could not be checked with Stripe:", error instanceof Error ? error.message : "unknown");
+    return row;
+  }
+}
+function planView(plan, terms) {
+  const names = terms.itemScope === "selected_items" ? (plan.eligibleItems || []).map((item) => item.name) : [];
+  return { id: plan.id, name: plan.name, description: plan.description || "", priceCents: plan.priceCents, billingInterval: plan.billingInterval, benefits: describeSubscriptionTerms(terms, names), billing: describeSubscriptionBilling(terms) };
+}
+async function getCafeMembershipPlans(_root, _args, context) {
+  const prisma = context.sudo().prisma;
+  const store = await primaryStore(prisma);
+  const off = { enabled: false, currencyCode: store.currencyCode, plans: [] };
+  if (!store.subscriptionsEnabled || !await onlinePaymentReady(prisma)) return off;
+  const plans = await prisma.subscriptionPlan.findMany({ where: { storeId: store.id, status: "active" }, orderBy: [{ sortOrder: "asc" }, { priceCents: "asc" }], take: 12, include: { eligibleItems: { select: { id: true, name: true }, orderBy: { name: "asc" } } } });
+  const views = plans.filter((plan) => subscriptionPlanErrors(plan, plan.eligibleItems.length).length === 0).map((plan) => planView(plan, planTerms(plan, store.currencyCode)));
+  return views.length ? { enabled: true, currencyCode: store.currencyCode, plans: views } : off;
+}
+async function ownSubscription(prisma, storeId, userId) {
+  const where = { storeId, customerId: userId };
+  return await prisma.subscription.findFirst({ where: { ...where, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } }, orderBy: { createdAt: "desc" } }) || await prisma.subscription.findFirst({ where: { ...where, status: "incomplete", createdAt: { gte: new Date(Date.now() - 864e5) } }, orderBy: { createdAt: "desc" } }) || await prisma.subscription.findFirst({ where: { ...where, status: "cancelled" }, orderBy: { cancelledAt: "desc" } });
+}
+async function membershipView(prisma, store, row) {
+  const now = /* @__PURE__ */ new Date();
+  const terms = readSubscriptionTerms(row.termsSnapshot) || readSubscriptionTerms(row.acceptedTerms);
+  const entitlement = subscriptionEntitlement(row, now);
+  const preview = entitlement.entitled ? await previewMembershipBenefit(prisma, { storeId: store.id, selector: { subscriptionId: row.id }, lines: [], timezone: store.timezone, now }) : null;
+  const usage = entitlement.entitled ? await subscriptionUsage(prisma, row.id, storeDayKey(now, store.timezone), entitlement.periodStart) : null;
+  const charges = await prisma.subscriptionCharge.findMany({ where: { subscriptionId: row.id, status: { in: ["paid", "failed", "refunded"] } }, orderBy: { createdAt: "desc" }, take: 6 });
+  const live = LIVE_SUBSCRIPTION_STATUSES.includes(row.status);
+  return {
+    id: row.id,
+    subscriptionNumber: row.subscriptionNumber,
+    status: row.status,
+    planName: row.planName,
+    priceCents: row.priceCents || 0,
+    billingInterval: row.billingInterval || "monthly",
+    currencyCode: terms?.currencyCode || store.currencyCode,
+    timezone: store.timezone || "America/New_York",
+    memberCode: live ? row.memberCode || null : null,
+    entitled: entitlement.entitled,
+    startedAt: iso(row.startsAt),
+    currentPeriodEnd: iso(row.currentPeriodEnd),
+    renewsAt: iso(row.renewsAt),
+    cancelAtPeriodEnd: Boolean(row.cancelAtPeriodEnd),
+    cancelledAt: iso(row.cancelledAt),
+    benefits: terms ? describeSubscriptionTerms(terms, await eligibleNames(prisma, terms)) : [],
+    billing: terms ? describeSubscriptionBilling(terms) : [],
+    usedToday: usage?.today ?? 0,
+    remainingToday: preview?.benefit?.remainingToday ?? null,
+    usedThisPeriod: usage?.period ?? 0,
+    remainingThisPeriod: preview?.benefit?.remainingPeriod ?? null,
+    waitMinutes: preview?.benefit?.waitMinutes ?? 0,
+    // Stripe's own invoice page, for this member's unpaid renewal only.
+    payNowUrl: row.status === "past_due" && row.paymentProblemUrl ? row.paymentProblemUrl : null,
+    charges: charges.map((charge) => ({ id: charge.id, status: charge.status, amountCents: charge.amountCents, refundedAmountCents: charge.refundedAmountCents || 0, paidAt: iso(charge.paidAt), periodStart: iso(charge.periodStart), periodEnd: iso(charge.periodEnd) }))
+  };
+}
+async function getCafeMembership(_root, _args, context) {
+  const userId = customerId(context.session);
+  if (!userId) return null;
+  const prisma = context.sudo().prisma;
+  const store = await primaryStore(prisma);
+  const row = await reconcileOnRead(prisma, await ownSubscription(prisma, store.id, userId));
+  return row && row.status !== "expired" ? membershipView(prisma, store, row) : null;
+}
+async function confirmCafeSubscription(_root, _args, context) {
+  const userId = customerId(context.session);
+  if (!userId) throw cafeCustomerError("Sign in to see your membership.");
+  const prisma = context.sudo().prisma;
+  const store = await primaryStore(prisma);
+  const row = await reconcileOnRead(prisma, await ownSubscription(prisma, store.id, userId), true);
+  return row && row.status !== "expired" ? membershipView(prisma, store, row) : null;
+}
+async function startCafeSubscriptionCheckout(_root, args, context) {
+  const userId = customerId(context.session);
+  if (!userId) throw cafeCustomerError("Sign in or create an account to join.");
+  const key = normalizeIdempotencyKey(args.idempotencyKey);
+  if (!key) throw new Error("Membership idempotency key is required");
+  const base = accountReturnBase(args.returnUrl);
+  if (!base) throw new Error("Membership return URL is invalid");
+  const prisma = context.sudo().prisma;
+  const store = await primaryStore(prisma);
+  if (!store.subscriptionsEnabled) throw cafeCustomerError("Memberships aren't offered right now.");
+  if (!await onlinePaymentReady(prisma)) throw cafeCustomerError("Memberships can't be started right now. Ask at the counter.");
+  const plan = await planWithItems(prisma, String(args.planId || ""));
+  if (!plan || plan.storeId !== store.id || plan.status !== "active") throw cafeCustomerError("That plan is no longer offered.");
+  if (plan.priceCents !== args.expectedPriceCents) throw cafeCustomerError("This plan's price changed. Review it and try again.");
+  const terms = planTerms(plan, store.currencyCode);
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } });
+  if (!user?.email) throw cafeCustomerError("Sign in or create an account to join.");
+  const stripe = await stripeBilling();
+  const scopedKey5 = buildScopedIdempotencyKey(`subscription:${userId}`, key);
+  const rewards = await prisma.loyaltyAccount.findFirst({ where: { storeId: store.id, customer: { id: userId } }, select: { id: true } });
+  const stale = await prisma.subscription.findMany({ where: { storeId: store.id, customerId: userId, status: "incomplete", OR: [{ checkoutKey: null }, { checkoutKey: { not: scopedKey5 } }] }, select: { id: true, checkoutSessionId: true } });
+  for (const old of stale) {
+    if (old.checkoutSessionId && await stripe.expireSubscriptionCheckout(old.checkoutSessionId) === "complete") await reconcileCafeSubscription(prisma, { subscriptionId: old.id });
+    else await prisma.subscription.updateMany({ where: { id: old.id, status: "incomplete" }, data: { status: "expired" } });
+  }
+  const row = await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `coffee-subscriber:${userId}`);
+    const replay = await tx.subscription.findUnique({ where: { checkoutKey: scopedKey5 } });
+    if (replay) {
+      if (replay.customerId !== userId || replay.planId !== plan.id) throw new Error("Idempotency key was already used with different membership data");
+      return replay;
+    }
+    const open = await tx.subscription.findFirst({ where: { storeId: store.id, customerId: userId, status: { in: [...LIVE_SUBSCRIPTION_STATUSES, "incomplete"] } }, select: { status: true } });
+    if (open) throw cafeCustomerError(open.status === "incomplete" ? "Another checkout for your membership is still open. Try again in a moment." : "You already have a membership. Manage it from your account.");
+    return tx.subscription.create({ data: {
+      subscriptionNumber: subscriptionNumber(store.timezone),
+      storeId: store.id,
+      planId: plan.id,
+      customerId: userId,
+      customerName: String(user.name || "").slice(0, 200),
+      customerEmail: String(user.email).toLowerCase().slice(0, 320),
+      status: "incomplete",
+      memberCode: newMemberCode(),
+      planName: terms.planName,
+      billingInterval: terms.billingInterval,
+      priceCents: terms.priceCents,
+      acceptedTerms: terms,
+      termsSnapshot: terms,
+      checkoutKey: scopedKey5,
+      loyaltyAccountId: rewards?.id || null
+    } });
+  }, SHORT_TX);
+  if (row.status !== "incomplete") throw cafeCustomerError(TERMINAL.has(row.status) ? "That checkout page expired. Start again." : "You already have a membership. Manage it from your account.");
+  if (row.checkoutSessionId) {
+    const session = await stripe.readSubscriptionCheckout(row.checkoutSessionId);
+    if (session.status === "open" && session.url) return { checkoutUrl: session.url };
+    await reconcileCafeSubscription(prisma, { subscriptionId: row.id });
+    throw cafeCustomerError(session.status === "complete" ? "Your payment went through. Open your account to see your membership." : "That checkout page expired. Start again.");
+  }
+  const done = new URL(base);
+  done.searchParams.set("membership", "done");
+  const cancelled = new URL(base);
+  cancelled.pathname = "/membership";
+  cancelled.searchParams.set("checkout", "cancelled");
+  try {
+    const earlier = await prisma.subscription.findFirst({ where: { customerId: userId, storeId: store.id, NOT: { stripeCustomerId: "" } }, orderBy: { createdAt: "desc" }, select: { stripeCustomerId: true } });
+    const stripeCustomerId = await stripe.ensureStripeCustomer({ existingId: earlier?.stripeCustomerId || null, userId, email: user.email, name: user.name || user.email });
+    const session = await stripe.createSubscriptionCheckout({
+      customerId: stripeCustomerId,
+      amount: terms.priceCents,
+      currencyCode: terms.currencyCode,
+      interval: terms.billingInterval,
+      productName: `${store.name || "Cafe"} \xB7 ${terms.planName}`,
+      successUrl: done.toString(),
+      cancelUrl: cancelled.toString(),
+      subscriptionId: row.id,
+      planId: plan.id,
+      idempotencyKey: `coffee-sub-checkout:${row.id}`
+    });
+    if (!session.id || !session.url) throw new Error("Stripe did not open a checkout");
+    await prisma.subscription.update({ where: { id: row.id }, data: { checkoutSessionId: session.id, stripeCustomerId } });
+    return { checkoutUrl: session.url };
+  } catch (error) {
+    console.error("Membership checkout could not be opened:", error instanceof Error ? error.message : "unknown");
+    await prisma.subscription.updateMany({ where: { id: row.id, status: "incomplete", checkoutSessionId: "" }, data: { status: "expired" } });
+    throw cafeCustomerError("Memberships can't be started right now. Ask at the counter.");
+  }
+}
+async function cancelCafeSubscription(_root, args, context) {
+  const userId = customerId(context.session);
+  if (!userId) throw cafeCustomerError("Sign in to manage your membership.");
+  const key = normalizeIdempotencyKey(args.idempotencyKey);
+  if (!key) throw new Error("Membership idempotency key is required");
+  const prisma = context.sudo().prisma;
+  const store = await primaryStore(prisma);
+  const row = await prisma.subscription.findFirst({ where: { storeId: store.id, customerId: userId, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] } }, orderBy: { createdAt: "desc" } });
+  if (!row?.stripeSubscriptionId) throw cafeCustomerError("You don't have a membership to change.");
+  await changeRenewal(prisma, row, args.resume ? "resume" : "cancel", key);
+  const fresh = await prisma.subscription.findUnique({ where: { id: row.id } });
+  return membershipView(prisma, store, fresh);
+}
+async function changeRenewal(prisma, row, action, key) {
+  const stripe = await stripeBilling();
+  try {
+    if (action === "end_now" || action === "cancel" && row.status === "past_due") await stripe.cancelStripeSubscriptionNow(row.stripeSubscriptionId, `coffee-sub-end:${row.id}:${key}`);
+    else if (action === "resume" && row.status !== "active") throw cafeCustomerError("This membership can't be resumed. Pay the open invoice to continue it.");
+    else await stripe.setSubscriptionCancelAtPeriodEnd(row.stripeSubscriptionId, action === "cancel", `coffee-sub-renewal:${row.id}:${action}:${key}`);
+  } catch (error) {
+    if (error instanceof import_graphql2.GraphQLError) throw error;
+    console.error("Membership change did not go through at Stripe:", error instanceof Error ? error.message : "unknown");
+    await reconcileCafeSubscription(prisma, { subscriptionId: row.id }).catch(() => void 0);
+    throw cafeCustomerError("That change didn't go through. Nothing was changed; try again.");
+  }
+  await reconcileCafeSubscription(prisma, { subscriptionId: row.id });
+}
+async function programView(prisma, checkWebhook) {
+  const store = await primaryStore(prisma);
+  const [billingReady, plansOnSale, planCount, liveMembers, pastDueMembers] = await Promise.all([
+    onlinePaymentReady(prisma),
+    prisma.subscriptionPlan.count({ where: { storeId: store.id, status: "active" } }),
+    prisma.subscriptionPlan.count({ where: { storeId: store.id } }),
+    prisma.subscription.count({ where: { storeId: store.id, status: "active" } }),
+    prisma.subscription.count({ where: { storeId: store.id, status: "past_due" } })
+  ]);
+  const blockers = [];
+  if (!billingReady) blockers.push("Card payments by Stripe are not set up. Turn on online card payment in Store settings first; memberships are billed through it.");
+  if (!plansOnSale) blockers.push(planCount ? "No plan is on sale. Put a plan on sale first." : "There is no plan yet. Create a plan and put it on sale first.");
+  let webhook = "not_checked";
+  let missingEvents = [];
+  if (checkWebhook && billingReady) {
+    try {
+      const stripe = await stripeBilling();
+      const endpoints = (await stripe.listStripeWebhookEndpoints()).filter((endpoint2) => endpoint2.status === "enabled" && /\/api\/payment-webhooks\/(stripe|pp_stripe_stripe)\/?$/.test(endpoint2.url));
+      if (!endpoints.length) webhook = "not_found";
+      else {
+        const heard = new Set(endpoints.flatMap((endpoint2) => endpoint2.events));
+        missingEvents = heard.has("*") ? [] : stripe.SUBSCRIPTION_WEBHOOK_EVENTS.filter((event) => !heard.has(event));
+        webhook = missingEvents.length ? "missing_events" : "ok";
+      }
+    } catch {
+      webhook = "unknown";
+    }
+  }
+  return { enabled: Boolean(store.subscriptionsEnabled), billingReady, plansOnSale, planCount, liveMembers, pastDueMembers, canEnable: blockers.length === 0, blockers, webhook, missingEvents, currencyCode: store.currencyCode, timezone: store.timezone || "America/New_York" };
+}
+async function getCafeSubscriptionProgram(_root, args, context) {
+  if (!permissions.canReadLoyalty({ session: context.session })) throw new Error("Not authorized to read subscriptions");
+  return programView(context.sudo().prisma, Boolean(args.checkWebhook));
+}
+async function setCafeSubscriptionsEnabled(_root, args, context) {
+  if (!permissions.canManageSettings({ session: context.session })) throw new Error("Only someone who manages store settings can turn subscriptions on or off");
+  const prisma = context.sudo().prisma;
+  if (args.enabled) {
+    const program = await programView(prisma, false);
+    if (!program.canEnable) throw new Error(program.blockers[0]);
+  }
+  await prisma.$transaction(async (tx) => {
+    const actorId = await requireCurrentCoffeeCapability(tx, context.session, ["canManageSettings"], "Only someone who manages store settings can turn subscriptions on or off");
+    const store = await tx.storeSetting.findUnique({ where: { singletonKey: "primary" }, select: { id: true, subscriptionsEnabled: true } });
+    if (!store) throw new Error("Primary coffee store is not configured");
+    if (Boolean(store.subscriptionsEnabled) === Boolean(args.enabled)) return;
+    await tx.storeSetting.update({ where: { id: store.id }, data: { subscriptionsEnabled: Boolean(args.enabled) } });
+    const at = /* @__PURE__ */ new Date();
+    await recordCoffeeCommandReceipt(tx, {
+      storeId: store.id,
+      eventKey: `subscriptions:${args.enabled ? "enabled" : "disabled"}:${at.toISOString()}:v1`,
+      eventType: args.enabled ? "subscriptions.enabled" : "subscriptions.disabled",
+      aggregateType: "store",
+      aggregateId: store.id,
+      occurredAt: at,
+      payload: { enabled: Boolean(args.enabled), actorId }
+    });
+  }, SHORT_TX);
+  return programView(prisma, false);
+}
+async function saveCafeSubscriptionPlan(_root, args, context) {
+  if (!permissions.canManageLoyalty({ session: context.session })) throw new Error("Not authorized to manage subscription plans");
+  if (!PLAN_STATUSES.includes(args.status)) throw new Error("Choose draft, on sale or closed to new members");
+  const description = String(args.description || "").trim();
+  if (description.length > 240) throw new Error("Keep the description under 240 characters");
+  const itemIds = args.itemScope === "selected_items" ? [...new Set((args.eligibleItemIds || []).map(String))] : [];
+  const record = {
+    name: String(args.name || "").trim(),
+    priceCents: args.priceCents,
+    billingInterval: args.billingInterval,
+    percentOff: args.percentOff,
+    itemScope: args.itemScope,
+    extrasPolicy: args.extrasPolicy,
+    dailyLimit: args.dailyLimit ?? null,
+    cycleLimit: args.cycleLimit ?? null,
+    minMinutesBetween: args.minMinutesBetween ?? 0
+  };
+  const errors = subscriptionPlanErrors(record, itemIds.length);
+  if (errors.length) throw new Error(errors[0]);
+  const sortOrder = Number.isSafeInteger(args.sortOrder) ? Number(args.sortOrder) : 0;
+  const prisma = context.sudo().prisma;
+  const id = await prisma.$transaction(async (tx) => {
+    const actorId = await requireCurrentCoffeeCapability(tx, context.session, ["canManageLoyalty"], "Not authorized to manage subscription plans");
+    const storeId = await getPrimaryCoffeeStoreId(tx);
+    await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `coffee-subscription-plans:${storeId}`);
+    if (itemIds.length) {
+      const owned = await tx.menuItem.count({ where: { id: { in: itemIds }, storeId } });
+      if (owned !== itemIds.length) throw new Error("One of the chosen items is no longer on the menu. Reload and choose again.");
+    }
+    const sameName = await tx.subscriptionPlan.findFirst({ where: { storeId, name: { equals: record.name, mode: "insensitive" }, status: { not: "archived" }, ...args.planId ? { NOT: { id: args.planId } } : {} }, select: { id: true } });
+    if (sameName && args.status !== "archived") throw new Error("Another plan already has this name");
+    const data = { ...record, description, status: args.status, sortOrder };
+    let planId = args.planId ? String(args.planId) : "";
+    if (planId) {
+      const existing = await tx.subscriptionPlan.findUnique({ where: { id: planId }, select: { id: true, storeId: true } });
+      if (!existing || existing.storeId !== storeId) throw new Error("Plan not found");
+      await tx.subscriptionPlan.update({ where: { id: planId }, data: { ...data, eligibleItems: { set: itemIds.map((itemId) => ({ id: itemId })) } } });
+    } else {
+      planId = (await tx.subscriptionPlan.create({ data: { ...data, storeId, eligibleItems: { connect: itemIds.map((itemId) => ({ id: itemId })) } }, select: { id: true } })).id;
+    }
+    const at = /* @__PURE__ */ new Date();
+    await recordCoffeeCommandReceipt(tx, {
+      storeId,
+      eventKey: `subscription-plan:${planId}:saved:${at.toISOString()}:v1`,
+      eventType: "subscription_plan.saved",
+      aggregateType: "subscription_plan",
+      aggregateId: planId,
+      occurredAt: at,
+      payload: { planId, actorId, ...record, description, status: args.status, eligibleItemIds: itemIds }
+    });
+    return planId;
+  }, SHORT_TX);
+  return prisma.subscriptionPlan.findUnique({ where: { id } });
+}
+async function manageCafeSubscription(_root, args, context) {
+  const action = String(args.action || "");
+  if (!["sync", "cancel_renewal", "resume_renewal", "end_now", "end_now_refund"].includes(action)) throw new Error("Unknown membership action");
+  const refund = action === "end_now_refund";
+  if (!permissions.canManageLoyalty({ session: context.session }) || refund && !permissions.canManagePayments({ session: context.session })) throw new Error(refund ? "Not authorized to refund memberships" : "Not authorized to manage memberships");
+  const key = normalizeIdempotencyKey(args.idempotencyKey);
+  if (!key) throw new Error("Membership idempotency key is required");
+  const prisma = context.sudo().prisma;
+  const { row, actorId } = await prisma.$transaction(async (tx) => {
+    const actor = await requireCurrentCoffeeCapability(tx, context.session, refund ? ["canManagePayments"] : ["canManageLoyalty"], "Not authorized to manage memberships");
+    const storeId = await getPrimaryCoffeeStoreId(tx);
+    const found = await tx.subscription.findUnique({ where: { id: String(args.subscriptionId || "") } });
+    if (!found || found.storeId !== storeId) throw new Error("Membership not found");
+    return { row: found, actorId: actor };
+  }, SHORT_TX);
+  if (!row.stripeSubscriptionId) throw new Error("This record has no billing behind it. It can only be cancelled.");
+  if (action === "sync") await reconcileCafeSubscription(prisma, { subscriptionId: row.id });
+  else if (action === "cancel_renewal" || action === "resume_renewal") {
+    if (row.status !== "active") throw new Error("Only an active membership's renewal can be changed");
+    await changeRenewal(prisma, row, action === "cancel_renewal" ? "cancel" : "resume", key);
+  } else {
+    if (!TERMINAL.has(row.status)) await changeRenewal(prisma, row, "end_now", key);
+    if (refund) await refundLastCharge(prisma, row, actorId);
+  }
+  return prisma.subscription.findUnique({ where: { id: row.id } });
+}
+async function refundLastCharge(prisma, row, actorId) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", subscriptionLockKey(row.id));
+    const charge = await tx.subscriptionCharge.findFirst({ where: { subscriptionId: row.id, status: { in: ["paid", "refunded"] } }, orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }] });
+    if (!charge) throw new Error("The membership was ended. There is no paid charge to refund.");
+    if (charge.status === "refunded") return;
+    if (!charge.stripePaymentIntentId) throw new Error("The membership was ended. Stripe has no card payment on its last invoice, so nothing was refunded.");
+    const amount = charge.amountCents - Number(charge.refundedAmountCents || 0);
+    if (amount <= 0) return;
+    const stripe = await Promise.resolve().then(() => (init_stripe(), stripe_exports));
+    const result = await stripe.refundPaymentFunction({ providerPaymentId: charge.stripePaymentIntentId, amount, reason: "Membership ended by the cafe", idempotencyKey: `coffee-sub-refund:${charge.id}`, currencyCode: charge.currencyCode });
+    if (!result?.success || !["refunded", "pending"].includes(String(result.status))) throw new Error("The membership was ended, but the refund didn't go through. Try the refund again.");
+    const now = /* @__PURE__ */ new Date();
+    await tx.subscriptionCharge.update({ where: { id: charge.id }, data: { status: "refunded", refundedAmountCents: charge.amountCents, refundedAt: now, refundReference: String(result.providerPaymentId || "") } });
+    await recordCoffeeCommandReceipt(tx, {
+      storeId: row.storeId,
+      eventKey: `subscription-charge:${charge.id}:refunded:v1`,
+      eventType: "subscription.charge_refunded",
+      aggregateType: "subscription",
+      aggregateId: row.id,
+      occurredAt: now,
+      payload: { subscriptionId: row.id, chargeId: charge.id, amount, currencyCode: charge.currencyCode, refundedBy: actorId, providerRefundId: String(result.providerPaymentId || "") || null }
+    });
+  }, { maxWait: 5e3, timeout: 2e4, isolationLevel: "ReadCommitted" });
+}
+async function lookupCafeSubscribers(_root, args, context) {
+  if (!permissions.canManageOrders({ session: context.session })) throw new Error("Not authorized to look up members");
+  const search = String(args.search || "").trim().slice(0, 120);
+  if (search.length < 2) return [];
+  const prisma = context.sudo().prisma;
+  const store = await primaryStore(prisma);
+  const code = normalizeMemberCode(search);
+  const contains2 = { contains: search, mode: "insensitive" };
+  const rows = await prisma.subscription.findMany({
+    where: { storeId: store.id, status: { in: [...LIVE_SUBSCRIPTION_STATUSES] }, ...code ? { memberCode: code } : { OR: [{ customerName: contains2 }, { customerEmail: contains2 }] } },
+    orderBy: { createdAt: "desc" },
+    take: 8
+  });
+  const now = /* @__PURE__ */ new Date();
+  return Promise.all(rows.map(async (row) => {
+    const quote = await previewMembershipBenefit(prisma, { storeId: store.id, selector: { subscriptionId: row.id }, lines: [], timezone: store.timezone, now });
+    const terms = readSubscriptionTerms(row.termsSnapshot);
+    return {
+      subscriptionId: row.id,
+      memberName: row.customerName || "Member",
+      memberEmail: row.customerEmail || "",
+      planName: row.planName,
+      status: row.status,
+      entitled: Boolean(quote?.entitled),
+      summary: terms ? describeSubscriptionTerms(terms)[0] : "",
+      note: quote && !quote.entitled ? membershipNote(quote) : "",
+      remainingToday: quote?.benefit?.remainingToday ?? null,
+      remainingThisPeriod: quote?.benefit?.remainingPeriod ?? null,
+      waitMinutes: quote?.benefit?.waitMinutes ?? 0
+    };
+  }));
+}
+var import_node_crypto5, import_graphql2, RECONCILE_TX, SHORT_TX, READ_RECONCILE_INTERVAL_MS, PLAN_STATUSES, TERMINAL, iso, refreshMembershipIfStale;
+var init_cafeSubscriptions = __esm({
+  "features/keystone/mutations/cafeSubscriptions.ts"() {
+    "use strict";
+    import_node_crypto5 = require("node:crypto");
+    import_graphql2 = require("graphql");
+    init_access();
+    init_cafeCustomerError();
+    init_coffeeCommandReceipt();
+    init_onlinePayment();
+    init_coffeeKdsAuthority();
+    init_idempotency();
+    init_subscriptionPolicy();
+    init_subscriptionRedemption();
+    RECONCILE_TX = { maxWait: 1e4, timeout: 3e4, isolationLevel: "ReadCommitted" };
+    SHORT_TX = { maxWait: 5e3, timeout: 1e4, isolationLevel: "ReadCommitted" };
+    READ_RECONCILE_INTERVAL_MS = 2 * 6e4;
+    PLAN_STATUSES = ["draft", "active", "archived"];
+    TERMINAL = /* @__PURE__ */ new Set(["cancelled", "expired"]);
+    iso = (value) => value ? new Date(value).toISOString() : null;
+    refreshMembershipIfStale = (prisma, row) => reconcileOnRead(prisma, row);
+  }
+});
+
 // features/keystone/mutations/cafeMenuStock.ts
 function positive2(value) {
   const parsed = Number(value);
@@ -4391,62 +5862,6 @@ var init_cafeMenuStock = __esm({
     "use strict";
     MENU_STOCK_ITEM_SELECT = { inventoryItemId: true };
     MENU_STOCK_MODIFIER_SELECT = { inventoryAction: true, inventoryQuantity: true, inventoryItemId: true, replacesInventoryItemId: true };
-  }
-});
-
-// features/platform/reports/lib/businessDate.ts
-function formatter(timeZone) {
-  let value = formatters.get(timeZone);
-  if (!value) {
-    value = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23"
-    });
-    formatters.set(timeZone, value);
-  }
-  return value;
-}
-function wallClockEpoch(instant2, timeZone) {
-  const parts = Object.fromEntries(formatter(timeZone).formatToParts(new Date(instant2)).map(({ type, value }) => [type, value]));
-  return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
-}
-function isBusinessDate(value) {
-  if (typeof value !== "string") return false;
-  const match = BUSINESS_DATE.exec(value);
-  if (!match) return false;
-  const epoch = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return Number.isFinite(epoch) && new Date(epoch).toISOString().slice(0, 10) === value;
-}
-function storeBusinessDate(timeZone, now = /* @__PURE__ */ new Date()) {
-  return new Date(wallClockEpoch(now.getTime(), timeZone)).toISOString().slice(0, 10);
-}
-function addBusinessDays(date, days) {
-  const next = /* @__PURE__ */ new Date(`${date}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + days);
-  return next.toISOString().slice(0, 10);
-}
-function storeDayStart(date, timeZone) {
-  if (!isBusinessDate(date)) throw new Error("Business date must be a valid YYYY-MM-DD date");
-  const target = Date.parse(`${date}T00:00:00Z`);
-  let guess = target;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    guess = target - (wallClockEpoch(guess, timeZone) - guess);
-  }
-  while (new Date(wallClockEpoch(guess, timeZone)).toISOString().slice(0, 10) < date) guess += 15 * 60 * 1e3;
-  return new Date(guess);
-}
-var BUSINESS_DATE, formatters;
-var init_businessDate = __esm({
-  "features/platform/reports/lib/businessDate.ts"() {
-    "use strict";
-    BUSINESS_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-    formatters = /* @__PURE__ */ new Map();
   }
 });
 
@@ -4655,7 +6070,7 @@ var init_coffeeReportsQuery = __esm({
 });
 
 // features/keystone/mutations/getCoffeeOperationsSnapshot.ts
-function text33(value, max = 200) {
+function text36(value, max = 200) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 function toNumber(value) {
@@ -4763,12 +6178,12 @@ async function getCoffeeOperations(_root, rawArgs, context) {
   const noPage = () => Promise.resolve(emptyPage());
   const optionMap = (row) => ({ id: row.id, name: String(row.name ?? ""), detail: null, unit: null, currentStock: null });
   const searches = {
-    purchaseSupplier: text33(args.purchaseSupplierSearch),
-    purchaseInventory: text33(args.purchaseInventorySearch),
-    inventoryWaste: text33(args.inventoryWasteSearch),
-    prepBatch: text33(args.prepBatchSearch),
-    recipe: text33(args.recipeSearch),
-    staff: text33(args.staffSearch)
+    purchaseSupplier: text36(args.purchaseSupplierSearch),
+    purchaseInventory: text36(args.purchaseInventorySearch),
+    inventoryWaste: text36(args.inventoryWasteSearch),
+    prepBatch: text36(args.prepBatchSearch),
+    recipe: text36(args.recipeSearch),
+    staff: text36(args.staffSearch)
   };
   const [
     recipes,
@@ -4800,7 +6215,8 @@ async function getCoffeeOperations(_root, rawArgs, context) {
     sections.inventory ? context.prisma.prepBatch.findMany({ where, ...recent, select: { id: true, batchNumber: true, status: true, quantityMade: true, expiresAt: true, recipe: { select: { id: true, name: true } }, preparedBy: { select: { id: true, name: true } } } }) : none(),
     sections.inventory ? context.prisma.wasteLog.findMany({ where, ...recent, select: { id: true, logNumber: true, reason: true, quantity: true, unit: true, costCents: true, inventoryItem: { select: { id: true, name: true } }, prepBatch: { select: { batchNumber: true } } } }) : none(),
     sections.payments ? context.prisma.posOrder.findMany({ where, ...recent, select: { id: true, receiptNumber: true, registerName: true, status: true, subtotalCents: true, taxCents: true, tipCents: true, totalCents: true, cashier: { select: { id: true, name: true } } } }) : none(),
-    sections.subscriptions ? context.prisma.subscription.findMany({ where, ...recent, select: { id: true, subscriptionNumber: true, status: true, planName: true, billingInterval: true, priceCents: true, renewsAt: true } }) : none(),
+    // Members only: a checkout that was never paid (incomplete, expired) is not a subscription.
+    sections.subscriptions ? context.prisma.subscription.findMany({ where: { ...where, status: { notIn: ["incomplete", "expired"] } }, ...recent, select: { id: true, subscriptionNumber: true, status: true, planName: true, billingInterval: true, priceCents: true, renewsAt: true } }) : none(),
     sections.catering ? context.prisma.cateringOrder.findMany({ where, ...recent, select: { id: true, cateringNumber: true, customerName: true, customerEmail: true, status: true, eventAt: true, guestCount: true, subtotalCents: true } }) : none(),
     sections.staffing ? context.prisma.staffShift.findMany({ where: { storeId, status: { in: ["completed", "missed"] } }, ...recent, select: shiftSelect }) : none(),
     sections.inventoryManage ? createdPage({
@@ -4907,7 +6323,7 @@ async function getCoffeeOperations(_root, rawArgs, context) {
     sections,
     storeTimezone: typeof store.timezone === "string" ? store.timezone : null,
     // Partitions this browser's unsaved drafts by account and store; not an authorization token.
-    draftScope: (0, import_node_crypto5.createHash)("sha256").update(`coffee-operations:${context.session?.itemId ?? ""}:${storeId}`).digest("hex").slice(0, 24),
+    draftScope: (0, import_node_crypto6.createHash)("sha256").update(`coffee-operations:${context.session?.itemId ?? ""}:${storeId}`).digest("hex").slice(0, 24),
     recipes,
     ingredients,
     inventoryLots,
@@ -4929,11 +6345,11 @@ async function getCoffeeOperations(_root, rawArgs, context) {
     activeStaffShifts: { ...activeStaffShifts, totalCount: activeStaffShiftCount }
   };
 }
-var import_node_crypto5, OPTION_PAGE_SIZE, RECEIPT_PAGE_SIZE, SHIFT_PAGE_SIZE, RECENT, CURSOR_MAX_LENGTH, emptyPage, contains, shiftSelect;
+var import_node_crypto6, OPTION_PAGE_SIZE, RECEIPT_PAGE_SIZE, SHIFT_PAGE_SIZE, RECENT, CURSOR_MAX_LENGTH, emptyPage, contains, shiftSelect;
 var init_getCoffeeOperationsSnapshot = __esm({
   "features/keystone/mutations/getCoffeeOperationsSnapshot.ts"() {
     "use strict";
-    import_node_crypto5 = require("node:crypto");
+    import_node_crypto6 = require("node:crypto");
     init_access();
     OPTION_PAGE_SIZE = 100;
     RECEIPT_PAGE_SIZE = 50;
@@ -4941,7 +6357,7 @@ var init_getCoffeeOperationsSnapshot = __esm({
     RECENT = 8;
     CURSOR_MAX_LENGTH = 2048;
     emptyPage = (loadError = false) => ({ items: [], hasMore: false, nextCursor: null, loadError });
-    contains = (field) => (search) => ({ [field]: { contains: search, mode: "insensitive" } });
+    contains = (field2) => (search) => ({ [field2]: { contains: search, mode: "insensitive" } });
     shiftSelect = { id: true, storeId: true, shiftNumber: true, role: true, status: true, startsAt: true, endsAt: true, clockInAt: true, clockOutAt: true, staff: { select: { id: true, name: true, email: true } } };
   }
 });
@@ -4972,7 +6388,7 @@ function validateModifierSelections(menuItem, selected) {
     if (selectedCount > maximum) throw new Error(`${menuItem.name} allows at most ${maximum} ${label} selection${maximum === 1 ? "" : "s"}`);
   }
 }
-async function primaryStore(context) {
+async function primaryStore2(context) {
   const store = await context.prisma.storeSetting.findUnique({ where: { singletonKey: "primary" }, select: { id: true, pickupLeadTimeMinutes: true, pickupWindowMinutes: true, pickupCapacityPerWindow: true, taxRateBasisPoints: true, timezone: true, weeklyHours: true } });
   if (!store?.id) throw new Error("Primary coffee store is not configured");
   return {
@@ -5059,22 +6475,25 @@ async function getCoffeeOrderQueue(_root, args, context) {
   const search = args.search?.trim().slice(0, 200) || "";
   const statusFilter = allowlisted(args.status, ORDER_QUEUE_STATUS_FILTERS, "order status");
   const fulfillmentFilter = allowlisted(args.fulfillment, ORDER_QUEUE_FULFILLMENT_FILTERS, "fulfillment");
-  const filterKey = `${statusFilter}|${fulfillmentFilter}`;
+  const todayOnly = args.todayOnly === true;
+  const includeActive = args.includeActive !== false;
+  const filterKey = `${statusFilter}|${fulfillmentFilter}${todayOnly ? "|today" : ""}${includeActive ? "" : "|history"}`;
   const activeCursor = decodeActiveOrderCursor(args.activeCursor, search, filterKey);
   const historyCursor = decodeHistoryOrderCursor(args.historyCursor, search, filterKey);
   const includeHistory = args.includeCompleted !== false;
   triggerEndOfDayClose(context.prisma);
-  const store = await primaryStore(context);
+  const store = await primaryStore2(context);
   if (activeCursor && activeCursor.storeId !== store.id) throw new Error("Invalid active order cursor");
   if (historyCursor && historyCursor.storeId !== store.id) throw new Error("Invalid history order cursor");
   const allActiveStatuses = ["open", "accepted", "paid", "in_bar_queue", "preparing", "ready"];
   const allHistoryStatuses = ["completed", "refunded", "cancelled"];
-  const activeStatuses = statusFilter === "all" ? allActiveStatuses : allActiveStatuses.filter((status) => status === statusFilter);
+  const activeStatuses = !includeActive ? [] : statusFilter === "all" ? allActiveStatuses : allActiveStatuses.filter((status) => status === statusFilter);
   const historyStatuses = !includeHistory ? [] : statusFilter === "all" ? allHistoryStatuses : allHistoryStatuses.filter((status) => status === statusFilter);
   const matchingOrders = {
     storeId: store.id,
+    ...todayOnly ? { createdAt: { gte: storeDayStart(storeBusinessDate(store.timezone), store.timezone) } } : {},
     ...fulfillmentFilter !== "all" ? { fulfillmentType: fulfillmentFilter } : {},
-    ...search ? { OR: ["orderNumber", "customerName", "customerEmail", "pickupName"].map((field) => ({ [field]: { contains: search, mode: "insensitive" } })) } : {}
+    ...search ? { OR: ["orderNumber", "customerName", "customerEmail", "pickupName"].map((field2) => ({ [field2]: { contains: search, mode: "insensitive" } })) } : {}
   };
   const cutoff = staleCutoff();
   const activeCountWhere = { ...matchingOrders, status: { in: activeStatuses }, AND: [currentTicketWhere(cutoff)] };
@@ -5115,7 +6534,7 @@ async function getCoffeeOrderQueue(_root, args, context) {
   };
   const [activeTickets, historyTickets, groupedCounts, staleTickets, staleCount, liveCount] = await Promise.all([
     activeStatuses.length ? context.prisma.cafeOrder.findMany({ where: activePageWhere, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: ORDER_QUEUE_ACTIVE_PAGE_SIZE + 1, select: orderSelect }) : Promise.resolve([]),
-    historyStatuses.length ? context.prisma.cafeOrder.findMany({ where: historyPageWhere, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: ORDER_QUEUE_ACTIVE_PAGE_SIZE + 1, select: orderSelect }) : Promise.resolve([]),
+    historyStatuses.length ? context.prisma.cafeOrder.findMany({ where: historyPageWhere, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: ORDER_QUEUE_HISTORY_PAGE_SIZE + 1, select: orderSelect }) : Promise.resolve([]),
     context.prisma.cafeOrder.groupBy({ by: ["status"], where: countedOrdersWhere, _count: { _all: true } }),
     // Past pickups never collected or closed: shown apart so staff can close them out, oldest first.
     activeStatuses.length && !activeCursor ? context.prisma.cafeOrder.findMany({ where: staleWhere, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: ORDER_QUEUE_ACTIVE_PAGE_SIZE, select: orderSelect }) : Promise.resolve([]),
@@ -5128,8 +6547,8 @@ async function getCoffeeOrderQueue(_root, args, context) {
   const activeItems = activeTickets.slice(0, ORDER_QUEUE_ACTIVE_PAGE_SIZE);
   const activeHasMore = activeTickets.length > ORDER_QUEUE_ACTIVE_PAGE_SIZE;
   const activeNextCursor = activeHasMore && activeItems.length ? encodeActiveOrderCursor(activeItems[activeItems.length - 1], search, filterKey, store.id) : null;
-  const historyItems = historyTickets.slice(0, ORDER_QUEUE_ACTIVE_PAGE_SIZE);
-  const historyHasMore = historyTickets.length > ORDER_QUEUE_ACTIVE_PAGE_SIZE;
+  const historyItems = historyTickets.slice(0, ORDER_QUEUE_HISTORY_PAGE_SIZE);
+  const historyHasMore = historyTickets.length > ORDER_QUEUE_HISTORY_PAGE_SIZE;
   const historyNextCursor = historyHasMore && historyItems.length ? encodeHistoryOrderCursor(historyItems[historyItems.length - 1], search, filterKey, store.id) : null;
   const historyCount = historyStatuses.reduce((total, status) => total + count(status), 0);
   const staleIds = new Set(staleTickets.map((ticket) => ticket.id));
@@ -5167,7 +6586,7 @@ async function getCoffeeOrderQueue(_root, args, context) {
       const paymentEvidence = Array.isArray(payments) ? payments : [];
       const activeEvidence = paymentEvidence.filter((payment) => ["captured", "pending", "authorized"].includes(String(payment.status)));
       const unresolved = activeEvidence.some((payment) => payment.status === "pending" || payment.status === "authorized");
-      const settled = hasCafeSettlement(paymentEvidence, number(ticket.total) - number(ticket.discount));
+      const settled = hasCafeSettlement(paymentEvidence, number(ticket.total));
       const status = String(ticket.status);
       const paymentState = unresolved ? "pending" : activeEvidence.some((payment) => payment.status === "captured") ? "paid" : paymentEvidence.some((payment) => payment.status === "refunded") ? "refunded" : "unpaid";
       return {
@@ -5222,7 +6641,7 @@ async function getCoffeeKdsBoard(_root, args, context) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > KDS_PAGE_SIZE) throw new Error(`KDS page size must be between 1 and ${KDS_PAGE_SIZE}`);
   const cursor = args.cursor == null ? null : decodeKdsCursor(args.cursor);
   triggerEndOfDayClose(context.prisma);
-  const store = await primaryStore(context);
+  const store = await primaryStore2(context);
   const releaseBy = new Date(Date.now() + KDS_RELEASE_MINUTES * 6e4);
   const baseWhere = {
     storeId: store.id,
@@ -5287,7 +6706,7 @@ async function getCoffeeMenuManager(_root, args, context) {
   requirePermission(permissions.canReadProducts({ session: context.session }), "Not authorized to read menu management");
   const canManageProducts = permissions.canManageProducts({ session: context.session });
   const prisma = context.prisma;
-  const store = await primaryStore(context);
+  const store = await primaryStore2(context);
   const limit = Math.max(1, Math.min(MENU_MANAGER_PAGE_LIMIT, Math.floor(Number(args.limit || MENU_MANAGER_PAGE_LIMIT))));
   const search = (args.search || "").trim().replace(/\s+/g, " ").slice(0, 200);
   const contains2 = { contains: search, mode: "insensitive" };
@@ -5344,7 +6763,7 @@ async function getCoffeeMenuManager(_root, args, context) {
 async function getCoffeeMenuInventoryOptions(_root, args, context) {
   requirePermission(permissions.canManageProducts({ session: context.session }), "Not authorized to review modifier inventory");
   const prisma = context.prisma;
-  const store = await primaryStore(context);
+  const store = await primaryStore2(context);
   const limit = Math.max(1, Math.min(50, Math.floor(Number(args.limit || 25))));
   const search = (args.search || "").trim().slice(0, 200);
   const rows = await prisma.inventoryItem.findMany({
@@ -5367,7 +6786,7 @@ function decodePosCatalogCursor(value, storeId, search, categoryId) {
 }
 async function getCoffeePosRegister(_root, args, context) {
   requirePermission(permissions.canManageOrders({ session: context.session }), "Not authorized to operate POS");
-  const store = await primaryStore(context);
+  const store = await primaryStore2(context);
   const search = (args?.search || "").trim().slice(0, 200);
   const categoryId = (args?.categoryId || "").trim().slice(0, 255);
   const limit = Math.min(100, Math.max(1, Math.floor(Number(args?.limit || POS_CATALOG_PAGE_SIZE))));
@@ -5401,16 +6820,18 @@ async function getCoffeePosRegister(_root, args, context) {
     maxQuantity: stock.servings.get(item.id) ?? null,
     modifiers: item.modifiers.map((modifier) => ({ ...modifier, inStock: modifier.inStock !== false && !stock.modifiersOut.has(modifier.id) }))
   }));
-  return { operatorId: String(context.session?.itemId || ""), storeId: store.id, items, hasMore, nextCursor, categories, openShift: shifts[0] || null };
+  const memberships = context.prisma;
+  const membershipsInUse = Boolean((await memberships.storeSetting.findUnique({ where: { singletonKey: "primary" }, select: { subscriptionsEnabled: true } }))?.subscriptionsEnabled) || await memberships.subscription.count({ where: { storeId: store.id, status: { in: ["active", "past_due"] } } }) > 0;
+  return { operatorId: String(context.session?.itemId || ""), storeId: store.id, items, hasMore, nextCursor, categories, openShift: shifts[0] || null, membershipsInUse };
 }
 async function quoteCafeOrder(_root, args, context) {
   const items = validateCafeOrderLines(args.items || []);
   const isStaff = permissions.canManageOrders({ session: context.session });
   const tipCents = Number(args.tipCents || 0);
   if (!Number.isSafeInteger(tipCents) || tipCents < 0 || tipCents > 1e8) throw new Error("Tip must be a non-negative integer amount in cents");
-  const store = await primaryStore(context);
+  const store = await primaryStore2(context);
   const ids = [...new Set(items.map((item) => item.menuItemId))];
-  const menuItems = await context.prisma.menuItem.findMany({ where: { id: { in: ids }, storeId: store.id }, select: { id: true, storeId: true, name: true, price: true, available: true, prepTimeMinutes: true, serviceWindows: true, category: { select: { active: true } }, inventoryItem: { select: { id: true } }, modifiers: { select: { id: true, menuItemId: true, name: true, priceAdjustment: true, inStock: true, modifierGroup: true, modifierGroupLabel: true, required: true, minSelections: true, maxSelections: true } } } });
+  const menuItems = await context.prisma.menuItem.findMany({ where: { id: { in: ids }, storeId: store.id }, select: { id: true, storeId: true, name: true, price: true, available: true, barStation: true, prepTimeMinutes: true, serviceWindows: true, category: { select: { active: true } }, inventoryItem: { select: { id: true } }, modifiers: { select: { id: true, menuItemId: true, name: true, priceAdjustment: true, inStock: true, modifierGroup: true, modifierGroupLabel: true, required: true, minSelections: true, maxSelections: true } } } });
   const byId = new Map(menuItems.map((item) => [item.id, item]));
   const lines = items.map((item, index) => {
     const menuItem = byId.get(item.menuItemId);
@@ -5428,12 +6849,24 @@ async function quoteCafeOrder(_root, args, context) {
     validateModifierSelections(menuItem, selected);
     const unitPrice = menuItem.price + selected.reduce((sum, modifier) => sum + number(modifier.priceAdjustment), 0);
     if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) throw new Error(`${menuItem.name} has an invalid calculated price`);
-    return { index, menuItemId: menuItem.id, name: menuItem.name, quantity: item.quantity, unitPrice, modifierIds };
+    return { index, menuItemId: menuItem.id, name: menuItem.name, quantity: item.quantity, unitPrice, basePrice: menuItem.price, modifierIds, barStation: menuItem.barStation ?? null };
   });
   const taxRateBasisPoints = Number(store.taxRateBasisPoints ?? 875);
   const lineSubtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   if (!isStaff && tipCents > lineSubtotal) throw cafeCustomerError("The tip can't be more than the order itself");
-  const totals = calculateCafeTotals(lines, taxRateBasisPoints, tipCents);
+  const rewards = !isStaff ? await ownRewardsAccount(context.prisma, context.session, store.id) : null;
+  const drinkCredits = rewards && (rewards.status || "active") === "active" ? Math.max(0, Number(rewards.drinkCredits || 0)) : 0;
+  const creditValue = drinkCreditDiscount(lines);
+  const applyCredit = Boolean(args.redeemDrinkCredit) && drinkCredits > 0 && creditValue > 0;
+  if (args.subscriptionId && !isStaff) throw new Error("Only staff can attach a member to a ticket");
+  const memberSelector = isStaff ? { subscriptionId: args.subscriptionId || null } : { customerId: context.session?.listKey === "User" ? context.session.itemId : null };
+  const quotedAt = /* @__PURE__ */ new Date();
+  if (memberSelector.subscriptionId || memberSelector.customerId) await refreshMembershipIfStale(context.prisma, await findMembership(context.prisma, store.id, memberSelector));
+  const member = await previewMembershipBenefit(context.prisma, { storeId: store.id, selector: memberSelector, lines, timezone: store.timezone, now: quotedAt });
+  if (args.subscriptionId && !member) throw cafeCustomerError("That member wasn't found. Look them up again.");
+  const memberDiscount = member?.entitled ? member.benefit?.discount || 0 : 0;
+  const applyMembership = !applyCredit && memberDiscount > 0 && (isStaff ? Boolean(args.subscriptionId) : args.useSubscription === true);
+  const totals = calculateCafeTotals(lines, taxRateBasisPoints, tipCents, applyCredit ? creditValue : applyMembership ? memberDiscount : 0);
   const currency = await context.prisma.storeSetting.findUnique({ where: { singletonKey: "primary" }, select: { currencyCode: true } });
   const currencyCode = String(currency?.currencyCode || "USD");
   if (!isStaff) {
@@ -5462,17 +6895,32 @@ async function quoteCafeOrder(_root, args, context) {
     tax: totals.tax,
     tip: totals.tip,
     total: totals.total,
+    discount: totals.discount,
+    drinkCredits,
+    drinkCreditValue: creditValue,
+    membership: member ? {
+      subscriptionId: member.subscriptionId,
+      planName: member.planName,
+      entitled: member.entitled,
+      applied: applyMembership,
+      discount: memberDiscount,
+      drinks: member.benefit?.units.length || 0,
+      remainingToday: member.benefit?.remainingToday ?? null,
+      remainingThisPeriod: member.benefit?.remainingPeriod ?? null,
+      note: membershipNote(member)
+    } : null,
     currencyCode,
-    quoteFingerprint: cafeQuoteFingerprint({ storeId: store.id, currencyCode, taxRateBasisPoints, lines, subtotal: totals.subtotal, tax: totals.tax, tip: totals.tip, total: totals.total }),
+    quoteFingerprint: cafeQuoteFingerprint({ storeId: store.id, currencyCode, taxRateBasisPoints, lines, subtotal: totals.subtotal, tax: totals.tax, tip: totals.tip, total: totals.total, discount: totals.discount }),
     estimatedPickupMinutes,
     lines: lines.map((line, index) => ({ index: line.index, menuItemId: line.menuItemId, name: line.name, quantity: line.quantity, unitPrice: line.unitPrice, lineTotal: totals.lineTotals[index] }))
   };
 }
-var statusLabels, ORDER_QUEUE_ACTIVE_PAGE_SIZE, STALE_TICKET_HOURS, ORDER_QUEUE_STATUS_FILTERS, ORDER_QUEUE_FULFILLMENT_FILTERS, KDS_PAGE_SIZE, KDS_ACTIVE_ITEM_STATUSES, KDS_ACTIVE_ORDER_STATUSES, KDS_RELEASE_MINUTES, MENU_MANAGER_PAGE_LIMIT, MENU_MANAGER_MODIFIER_LIMIT, MENU_MANAGER_CATEGORY_LIMIT, menuInventoryRefSelect, managedMenuItemSelect, POS_CATALOG_PAGE_SIZE, POS_CATALOG_CURSOR_MAX_LENGTH, posMenuItemSelect;
+var statusLabels, ORDER_QUEUE_ACTIVE_PAGE_SIZE, ORDER_QUEUE_HISTORY_PAGE_SIZE, STALE_TICKET_HOURS, ORDER_QUEUE_STATUS_FILTERS, ORDER_QUEUE_FULFILLMENT_FILTERS, KDS_PAGE_SIZE, KDS_ACTIVE_ITEM_STATUSES, KDS_ACTIVE_ORDER_STATUSES, KDS_RELEASE_MINUTES, MENU_MANAGER_PAGE_LIMIT, MENU_MANAGER_MODIFIER_LIMIT, MENU_MANAGER_CATEGORY_LIMIT, menuInventoryRefSelect, managedMenuItemSelect, POS_CATALOG_PAGE_SIZE, POS_CATALOG_CURSOR_MAX_LENGTH, posMenuItemSelect;
 var init_coffeeBoundaryQueries = __esm({
   "features/keystone/mutations/coffeeBoundaryQueries.ts"() {
     "use strict";
     init_endOfDayClose();
+    init_businessDate();
     init_access();
     init_coffeeCommandReceipt();
     init_kdsPolicy();
@@ -5483,6 +6931,9 @@ var init_coffeeBoundaryQueries = __esm({
     init_coffeeInventoryConsumption();
     init_cafeStorefrontPolicy();
     init_cafeCustomerError();
+    init_drinkCreditRedemption();
+    init_cafeSubscriptions();
+    init_subscriptionRedemption();
     init_cafeMenuStock();
     init_coffeeReportsQuery();
     init_getCoffeeOperationsSnapshot();
@@ -5503,6 +6954,7 @@ var init_coffeeBoundaryQueries = __esm({
       clocked_in: "Clock in"
     };
     ORDER_QUEUE_ACTIVE_PAGE_SIZE = 100;
+    ORDER_QUEUE_HISTORY_PAGE_SIZE = 25;
     STALE_TICKET_HOURS = 12;
     ORDER_QUEUE_STATUS_FILTERS = ["all", "open", "accepted", "paid", "in_bar_queue", "preparing", "ready", "completed", "cancelled", "refunded"];
     ORDER_QUEUE_FULFILLMENT_FILTERS = ["all", "pickup", "counter", "dine_in"];
@@ -5560,6 +7012,229 @@ var init_redirectToInit = __esm({
   }
 });
 
+// features/keystone/lib/email-layout.ts
+function storeNameFromEnv(fallback = "Coffee Shop") {
+  const match = /^\s*"?([^"<]+?)"?\s*</.exec(process.env.SMTP_FROM || "");
+  return match?.[1]?.trim() || fallback;
+}
+function emailButton(label, href) {
+  return `<table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin:8px 0 24px;">
+<tr><td class="em-btn" align="center" bgcolor="${C.button}" style="border-radius:8px;background:${C.button};">
+<a class="em-btn-a" href="${escapeHtml(href)}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${FONT};font-size:16px;font-weight:600;line-height:20px;color:${C.buttonText};text-decoration:none;border-radius:8px;">${escapeHtml(label)}</a>
+</td></tr></table>`;
+}
+function emailPanel(html, align = "left") {
+  return `<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:0 0 20px;">
+<tr><td class="em-panel" align="${align}" bgcolor="${C.panel}" style="padding:16px 18px;background:${C.panel};border:1px solid ${C.line};border-radius:8px;font-family:${FONT};font-size:15px;line-height:22px;color:${C.text};">${html}</td></tr></table>`;
+}
+function emailItems(items) {
+  const rows = items.map(
+    (item) => `<tr>
+<td class="em-line" style="padding:14px 0;border-bottom:1px solid ${C.line};font-family:${FONT};vertical-align:top;">
+<div class="em-text" style="font-size:15px;line-height:21px;font-weight:600;color:${C.text};">${escapeHtml(item.title)}</div>
+<div class="em-muted" style="font-size:13px;line-height:19px;color:${C.muted};">${[item.detail, `Qty ${item.quantity}`].filter(Boolean).map(escapeHtml).join(" \xB7 ")}</div>
+</td>
+<td class="em-line em-text" align="right" style="padding:14px 0 14px 12px;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:15px;line-height:21px;color:${C.text};vertical-align:top;white-space:nowrap;">${escapeHtml(item.amount || "")}</td>
+</tr>`
+  ).join("");
+  return `<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:0 0 8px;border-top:1px solid ${C.line};" class="em-line">${rows}</table>`;
+}
+function emailTotals(rows) {
+  const last = rows.length - 1;
+  const body = rows.map((row, i) => {
+    const strong = i === last;
+    const style = strong ? `padding:12px 0 0;border-top:1px solid ${C.line};font-size:17px;line-height:24px;font-weight:700;color:${C.text};` : `padding:4px 0;font-size:14px;line-height:20px;color:${C.muted};`;
+    const cls = strong ? "em-line em-text" : "em-muted";
+    return `<tr><td class="${cls}" style="font-family:${FONT};${style}">${escapeHtml(row.label)}</td><td class="${cls}" align="right" style="font-family:${FONT};${style}white-space:nowrap;">${escapeHtml(row.value)}</td></tr>`;
+  }).join("");
+  return `<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:8px 0 8px;">${body}</table>`;
+}
+function emailLayout(input) {
+  const store = escapeHtml(input.storeName || storeNameFromEnv());
+  const support = escapeHtml(input.supportEmail || SUPPORT_EMAIL);
+  return `<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>${escapeHtml(input.title)}</title>
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark; }
+body { margin:0; padding:0; -webkit-text-size-adjust:100%; }
+a { color:${C.link}; }
+@media (max-width: 620px) { .em-pad { padding-left:20px !important; padding-right:20px !important; } }
+@media (prefers-color-scheme: dark) {
+  .em-canvas { background:#09090b !important; }
+  .em-card { background:#18181b !important; border-color:#27272a !important; }
+  .em-text { color:#fafafa !important; }
+  .em-muted { color:#a1a1aa !important; }
+  .em-line { border-color:#3f3f46 !important; }
+  .em-panel { background:#27272a !important; border-color:#3f3f46 !important; color:#fafafa !important; }
+  .em-btn { background:#fafafa !important; }
+  .em-btn-a { color:#18181b !important; }
+  .em-link { color:#fafafa !important; }
+}
+[data-ogsc] .em-text { color:#fafafa !important; }
+[data-ogsc] .em-muted { color:#a1a1aa !important; }
+[data-ogsb] .em-canvas { background:#09090b !important; }
+[data-ogsb] .em-card { background:#18181b !important; }
+</style>
+</head>
+<body class="em-canvas" style="margin:0;padding:0;background:${C.canvas};">
+${input.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(input.preheader)}</div>` : ""}
+<table role="presentation" class="em-canvas" width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="${C.canvas}" style="background:${C.canvas};">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;">
+<tr><td class="em-pad" style="padding:8px 32px 20px;font-family:${FONT};font-size:18px;line-height:24px;font-weight:700;letter-spacing:-0.01em;"><span class="em-text" style="color:${C.text};">${store}</span></td></tr>
+<tr><td class="em-card" bgcolor="${C.card}" style="background:${C.card};border:1px solid ${C.line};border-radius:12px;">
+<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
+<tr><td class="em-pad" style="padding:32px 32px 16px;">
+<h1 class="em-text" style="margin:0 0 16px;font-family:${FONT};font-size:24px;line-height:32px;font-weight:700;letter-spacing:-0.02em;color:${C.text};">${escapeHtml(input.title)}</h1>
+${input.body}
+</td></tr>
+</table>
+</td></tr>
+<tr><td class="em-pad" style="padding:20px 32px 8px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.subtle};">
+<span class="em-muted" style="color:${C.subtle};">${input.footerNote ? `${input.footerNote}<br>` : ""}Questions? Email <a class="em-link" href="mailto:${support}" style="color:${C.muted};text-decoration:underline;">${support}</a>.<br>${store}</span>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`;
+}
+var SUPPORT_EMAIL, FONT, C, escapeHtml, p, emailParagraph, emailMuted;
+var init_email_layout = __esm({
+  "features/keystone/lib/email-layout.ts"() {
+    "use strict";
+    SUPPORT_EMAIL = "hello@coffee-shop.openship.org";
+    FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+    C = {
+      canvas: "#f4f4f5",
+      card: "#ffffff",
+      text: "#18181b",
+      muted: "#52525b",
+      subtle: "#71717a",
+      line: "#e4e4e7",
+      panel: "#fafafa",
+      button: "#18181b",
+      buttonText: "#ffffff",
+      link: "#18181b"
+    };
+    escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    p = (html, style = "") => `<p class="em-text" style="margin:0 0 16px;font-family:${FONT};font-size:16px;line-height:24px;color:${C.text};${style}">${html}</p>`;
+    emailParagraph = p;
+    emailMuted = (html) => `<p class="em-muted" style="margin:0 0 16px;font-family:${FONT};font-size:14px;line-height:22px;color:${C.muted};">${html}</p>`;
+  }
+});
+
+// features/keystone/lib/orderMail.ts
+var orderMail_exports = {};
+__export(orderMail_exports, {
+  mailConfigured: () => mailConfigured,
+  sendGiftCardEmail: () => sendGiftCardEmail,
+  sendOrderConfirmationEmail: () => sendOrderConfirmationEmail,
+  storeLink: () => storeLink
+});
+function mailConfigured() {
+  const port = Number(process.env.SMTP_PORT);
+  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD && process.env.SMTP_FROM && Number.isInteger(port) && port > 0 && port < 65536);
+}
+function storeLink(path = "") {
+  return `${String(process.env.SMTP_STORE_LINK || "").replace(/\/$/, "")}${path}`;
+}
+async function send(to, subject, html, kind) {
+  if (!to) return { sent: false, error: "no_recipient" };
+  if (!mailConfigured()) return { sent: false, error: "not_configured" };
+  try {
+    const transport2 = (0, import_nodemailer.createTransport)({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } });
+    const info = await transport2.sendMail({ to, from: process.env.SMTP_FROM, subject, html });
+    const messageId = typeof info.messageId === "string" ? String(info.messageId) : void 0;
+    console.log(`${kind} email sent: ${messageId || "no message id"}`);
+    return { sent: true, messageId };
+  } catch (error) {
+    console.error(`${kind} email failed:`, error instanceof Error ? error.message : "unknown");
+    return { sent: false, error: "send_failed" };
+  }
+}
+function sendOrderConfirmationEmail(order) {
+  return send(order.to, `Your order ${order.orderNumber} at ${order.storeName}`, emailLayout({
+    storeName: order.storeName,
+    preheader: `Order ${order.orderNumber}`,
+    title: "We have your order",
+    body: `${emailParagraph(`Thanks ${escapeHtml(order.name)}. Order <strong>${escapeHtml(order.orderNumber)}</strong> at ${escapeHtml(order.storeName)}.`)}
+${emailPanel(escapeHtml(order.whenLabel))}
+${emailItems(order.lines.map((line) => ({ title: line.title, detail: line.detail, quantity: line.quantity, amount: line.total })))}
+${emailTotals(order.totals)}
+${emailButton("View your order", order.link)}`
+  }), "order confirmation");
+}
+function sendGiftCardEmail(card) {
+  const subject = card.forSelf ? `Your ${card.amount} gift card for ${card.storeName}` : `${card.purchaserName} sent you a ${card.amount} gift card for ${card.storeName}`;
+  return send(card.to, subject, emailLayout({
+    storeName: card.storeName,
+    preheader: subject,
+    title: `A ${card.amount} gift card for ${card.storeName}`,
+    body: `${emailParagraph(card.forSelf ? `Hi ${escapeHtml(card.recipientName)}, here is your gift card code.` : `Hi ${escapeHtml(card.recipientName)}, ${escapeHtml(card.purchaserName)} sent you a gift card.`)}
+${card.message ? emailPanel(`&ldquo;${escapeHtml(card.message)}&rdquo;`) : ""}
+${emailPanel(`<span style="font-family:Menlo,Consolas,monospace;font-size:24px;letter-spacing:3px;font-weight:700;">${escapeHtml(card.code)}</span>`, "center")}
+${emailMuted(`Show this code at the counter, or read it out when you pick up an order. Good until ${escapeHtml(card.expires)}.`)}
+${emailButton("See the menu", card.link)}`
+  }), "gift card");
+}
+var import_nodemailer;
+var init_orderMail = __esm({
+  "features/keystone/lib/orderMail.ts"() {
+    "use strict";
+    import_nodemailer = require("nodemailer");
+    init_email_layout();
+  }
+});
+
+// features/keystone/lib/orderConfirmation.ts
+async function sendOrderConfirmation(order) {
+  try {
+    if (!order?.customerEmail || !order.secretKey) return;
+    const { mailConfigured: mailConfigured2, sendOrderConfirmationEmail: sendOrderConfirmationEmail2, storeLink: storeLink2 } = await Promise.resolve().then(() => (init_orderMail(), orderMail_exports));
+    if (!mailConfigured2() || !storeLink2()) return;
+    const zone = order.store?.timezone || "UTC";
+    const currency = order.currencyCode || "USD";
+    const money = (cents2) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format((cents2 || 0) / 100);
+    const whenLabel = order.promisedAt ? `Pickup around ${new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(order.promisedAt))} for ${order.pickupName || order.customerName || "you"}` : "We will have it ready shortly";
+    await sendOrderConfirmationEmail2({
+      to: order.customerEmail,
+      storeName: order.store?.name || "Our cafe",
+      orderNumber: order.orderNumber,
+      name: order.customerName || "there",
+      whenLabel,
+      lines: (order.orderItems || []).map((line) => ({
+        title: line.itemNameSnapshot || "Item",
+        detail: line.customizationsSummary || void 0,
+        quantity: line.quantity,
+        total: money(line.price * line.quantity)
+      })),
+      totals: [
+        { label: "Subtotal", value: money(order.subtotal) },
+        ...order.discount ? [{ label: order.subscriptionRedemptionsCount ? "Membership" : "Free drink (rewards)", value: `\u2212${money(order.discount)}` }] : [],
+        { label: "Tax", value: money(order.tax) },
+        ...order.tip ? [{ label: "Tip", value: money(order.tip) }] : [],
+        { label: "Total", value: money(order.total) }
+      ],
+      link: storeLink2(`/order-confirmed?id=${encodeURIComponent(order.id)}&key=${encodeURIComponent(order.secretKey)}`)
+    });
+  } catch (error) {
+    console.error("Order confirmation email failed:", error instanceof Error ? error.message : "unknown");
+  }
+}
+var init_orderConfirmation = __esm({
+  "features/keystone/lib/orderConfirmation.ts"() {
+    "use strict";
+  }
+});
+
 // features/keystone/mutations/createCafePickupOrder.ts
 function normalizeEmail(email) {
   return email?.trim().toLowerCase() || "";
@@ -5576,7 +7251,7 @@ function generateOrderNumber(timezone, at = /* @__PURE__ */ new Date()) {
   } catch {
     date = at.toISOString().slice(2, 10).replace(/-/g, "");
   }
-  return `CF-${date}-${(0, import_node_crypto6.randomBytes)(4).toString("hex").toUpperCase()}`;
+  return `CF-${date}-${(0, import_node_crypto7.randomBytes)(4).toString("hex").toUpperCase()}`;
 }
 function transactionConflict(error) {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
@@ -5591,8 +7266,10 @@ async function createOrderTransaction({
   paymentMethod,
   orderSource,
   fulfillmentType,
-  session
+  session,
+  outcome
 }) {
+  outcome.created = false;
   const tx = rawTx;
   if (scopedKey5) {
     await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `coffee-order:${scopedKey5}`);
@@ -5648,9 +7325,10 @@ async function createOrderTransaction({
     const customerEmail = normalizeEmail(args.customerEmail);
     await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `coffee-public-intake:${storeId}`);
     const stillLive = { OR: [{ payments: { none: {} } }, { payments: { some: { status: { notIn: ["failed", "cancelled"] } } } }] };
+    const lastHour = { gte: new Date(Date.now() - 60 * 6e4) };
     const [recentForContact, totalOpenRequests] = await Promise.all([
-      tx.cafeOrder.count({ where: { storeId, orderSource: "online", status: "open", ...stillLive, customerEmail, createdAt: { gte: new Date(Date.now() - 60 * 6e4) } } }),
-      tx.cafeOrder.count({ where: { storeId, orderSource: "online", status: "open", ...stillLive } })
+      tx.cafeOrder.count({ where: { storeId, orderSource: "online", status: "open", ...stillLive, customerEmail, createdAt: lastHour } }),
+      tx.cafeOrder.count({ where: { storeId, orderSource: "online", status: "open", ...stillLive, createdAt: lastHour } })
     ]);
     if (recentForContact >= 3) throw cafeCustomerError("This email already has the maximum number of open pickup requests");
     if (totalOpenRequests >= Math.max(50, Number(settings.pickupCapacityPerWindow || 20) * 3)) throw cafeCustomerError("Online pickup requests are temporarily paused while the cafe catches up");
@@ -5736,12 +7414,26 @@ async function createOrderTransaction({
   })));
   if (!isStaff) await assertCafeRequirementsInStock(tx, storeId, inventoryRequirements);
   const taxRateBasisPoints = Number(settings.taxRateBasisPoints ?? 875);
-  const pricedLines = normalizedItems.map((item) => ({ menuItemId: item.menuItem.id, quantity: item.quantity, modifierIds: item.modifierSnapshot.map((modifier) => modifier.id), unitPrice: item.unitPrice }));
-  const { subtotal, tax, tip, total } = calculateCafeTotals(pricedLines, taxRateBasisPoints, Number(args.tipCents || 0));
+  const pricedLines = normalizedItems.map((item) => ({ menuItemId: item.menuItem.id, quantity: item.quantity, modifierIds: item.modifierSnapshot.map((modifier) => modifier.id), unitPrice: item.unitPrice, barStation: item.menuItem.barStation }));
+  const redeem = !isStaff && args.redeemDrinkCredit === true;
+  const creditValue = redeem ? drinkCreditDiscount(pricedLines) : 0;
+  if (redeem && !creditValue) throw cafeCustomerError("A free drink covers a drink; add one to use it");
+  const pricedAt = /* @__PURE__ */ new Date();
+  const memberSelector = isStaff ? { subscriptionId: args.subscriptionId || null } : { customerId: args.useSubscription === true && session?.listKey === "User" ? session.itemId : null };
+  const membership = !redeem && (memberSelector.subscriptionId || memberSelector.customerId) ? await lockMembershipBenefit(tx, {
+    storeId,
+    selector: memberSelector,
+    lines: normalizedItems.map((item, index) => ({ index, menuItemId: item.menuItem.id, basePrice: item.menuItem.price, unitPrice: item.unitPrice, quantity: item.quantity, barStation: item.menuItem.barStation })),
+    timezone: settings.timezone,
+    now: pricedAt
+  }) : null;
+  if (args.subscriptionId && !membership) throw cafeCustomerError("That member wasn't found. Look them up again.");
+  const memberDiscount = membership?.entitled ? membership.benefit?.discount || 0 : 0;
+  const { subtotal, tax, tip, total, discount } = calculateCafeTotals(pricedLines, taxRateBasisPoints, Number(args.tipCents || 0), redeem ? creditValue : memberDiscount);
   if (!isStaff && tip > subtotal) throw cafeCustomerError("The tip can't be more than the order itself");
   if (args.quoteFingerprint) {
-    const current = cafeQuoteFingerprint({ storeId, currencyCode: settings.currencyCode, taxRateBasisPoints, lines: pricedLines, subtotal, tax, tip, total });
-    if (current !== args.quoteFingerprint) throw cafeCustomerError("Prices or tax changed since this ticket was reviewed. Review the updated total and submit again.");
+    const current = cafeQuoteFingerprint({ storeId, currencyCode: settings.currencyCode, taxRateBasisPoints, lines: pricedLines, subtotal, tax, discount, tip, total });
+    if (current !== args.quoteFingerprint) throw cafeCustomerError(membership ? "Prices, tax or the membership benefit changed since this ticket was reviewed. Review the updated total and submit again." : "Prices or tax changed since this ticket was reviewed. Review the updated total and submit again.");
   }
   const tenderRequired = isImmediateTender && total > 0;
   const externalCardReference = paymentMethod === "manual_card" ? args.externalCardReference?.trim() || "" : "";
@@ -5761,6 +7453,7 @@ async function createOrderTransaction({
       subtotal,
       tax,
       tip,
+      discount,
       total,
       paidAt: isImmediateTender ? now : null,
       promisedAt,
@@ -5769,8 +7462,8 @@ async function createOrderTransaction({
       requestFingerprint,
       customerId: !isStaff && session?.listKey === "User" ? session.itemId : null,
       storeId,
-      handoffCode: (0, import_node_crypto6.randomBytes)(3).toString("hex").toUpperCase(),
-      secretKey: !isStaff && args.receiptKey ? args.receiptKey : (0, import_node_crypto6.randomBytes)(32).toString("hex")
+      handoffCode: (0, import_node_crypto7.randomBytes)(3).toString("hex").toUpperCase(),
+      secretKey: !isStaff && args.receiptKey ? args.receiptKey : (0, import_node_crypto7.randomBytes)(32).toString("hex")
     },
     select: { id: true }
   });
@@ -5794,6 +7487,15 @@ async function createOrderTransaction({
       }
     });
   }
+  if (redeem) await redeemDrinkCreditInTx(tx, { session, storeId, orderId: order.id, orderNumber, discount });
+  const memberDrinks = membership && memberDiscount > 0 ? await recordMembershipRedemptions(tx, membership, {
+    storeId,
+    orderId: order.id,
+    channel: orderSource === "online" ? "online" : "pos",
+    recordedById: isStaff ? session?.itemId || null : null,
+    itemNames: new Map(normalizedItems.map((item, index) => [index, item.menuItem.name])),
+    now: pricedAt
+  }) : 0;
   if (isImmediateTender) {
     await consumeCafeInventoryRequirements(tx, {
       storeId,
@@ -5807,7 +7509,7 @@ async function createOrderTransaction({
   if (tenderRequired) {
     const manualProvider = await tx.paymentProvider.findUnique({ where: { code: "pp_system_default" }, select: { id: true } });
     if (!manualProvider) throw new Error("System payment provider is not configured");
-    const providerPaymentId = paymentMethod === "cash" ? `cash_${(0, import_node_crypto6.randomUUID)()}` : `external_terminal:${externalCardReference}`;
+    const providerPaymentId = paymentMethod === "cash" ? `cash_${(0, import_node_crypto7.randomUUID)()}` : `external_terminal:${externalCardReference}`;
     if (paymentMethod === "manual_card") {
       const duplicate = await tx.payment.findFirst({ where: { storeId, method: "card", providerPaymentId }, select: { id: true } });
       if (duplicate) throw new Error("This terminal approval reference is already recorded on another sale");
@@ -5881,6 +7583,9 @@ async function createOrderTransaction({
         tax,
         tip,
         total,
+        ...discount ? { discount } : {},
+        ...redeem ? { drinkCreditRedeemed: true } : {},
+        ...membership && memberDrinks ? { membership: { subscriptionId: membership.subscriptionId, planName: membership.planName, drinks: memberDrinks } } : {},
         paymentMethod,
         lines: normalizedItems.map((item) => ({
           menuItemId: item.menuItem.id,
@@ -5893,6 +7598,7 @@ async function createOrderTransaction({
       }
     }
   });
+  outcome.created = true;
   return order.id;
 }
 async function createCafePickupOrder(_root, args, context) {
@@ -5923,6 +7629,10 @@ async function createCafePickupOrder(_root, args, context) {
   if (args.cashTenderedCents != null && (paymentMethod !== "cash" || !Number.isSafeInteger(args.cashTenderedCents) || args.cashTenderedCents < 0 || args.cashTenderedCents > 1e8)) {
     throw cafeCustomerError("Cash received applies only to a cash sale, as a whole number of cents");
   }
+  if (isStaff && args.redeemDrinkCredit) throw cafeCustomerError("Free drinks are used by the customer at checkout");
+  if (args.subscriptionId && !isStaff) throw new Error("Only staff can attach a member to a ticket");
+  if (args.useSubscription && args.redeemDrinkCredit) throw cafeCustomerError("Use your membership or a free drink on an order, not both");
+  if (args.redeemDrinkCredit && !(context.session?.listKey === "User" && context.session.itemId)) throw cafeCustomerError("Sign in to the account that holds your rewards to use a free drink");
   if (!isStaff && (paymentMethod === "cash" || paymentMethod === "manual_card")) throw new Error("Immediate-tender payment methods are only available to staff");
   if (!isStaff && orderSource !== "online") throw new Error("Only staff may create non-online orders");
   if (!isStaff && fulfillmentType !== "pickup") throw new Error("Only staff may create non-pickup orders");
@@ -5953,6 +7663,9 @@ async function createCafePickupOrder(_root, args, context) {
     fulfillmentType,
     registerShiftId: args.registerShiftId || null,
     tipCents,
+    ...args.redeemDrinkCredit ? { redeemDrinkCredit: true } : {},
+    ...args.useSubscription === true ? { useSubscription: true } : {},
+    ...args.subscriptionId ? { subscriptionId: args.subscriptionId } : {},
     ...quoteFingerprint ? { quoteFingerprint } : {},
     ...paymentMethod === "manual_card" ? { externalCardReference, externalCardApproved: true } : {},
     ...args.cashTenderedCents != null ? { cashTenderedCents: args.cashTenderedCents } : {},
@@ -5963,6 +7676,7 @@ async function createCafePickupOrder(_root, args, context) {
       specialInstructions: item.specialInstructions?.trim() || ""
     }))
   }) : null;
+  const outcome = { created: false };
   for (let attempt = 1; attempt <= MAX_TRANSACTION_RETRIES; attempt += 1) {
     try {
       const orderId = await context.prisma.$transaction(
@@ -5976,12 +7690,14 @@ async function createCafePickupOrder(_root, args, context) {
           paymentMethod,
           orderSource,
           fulfillmentType,
-          session: context.session
+          session: context.session,
+          outcome
         }),
         { maxWait: 5e3, timeout: 1e4, isolationLevel: "ReadCommitted" }
       );
       const persisted = await context.sudo().query.CafeOrder.findOne({ where: { id: orderId }, query: ORDER_RETURN_QUERY });
       if (persisted) {
+        if (!isStaff && outcome.created) await sendOrderConfirmation(persisted);
         return persisted;
       }
       if (attempt === MAX_TRANSACTION_RETRIES) throw new Error("Pickup order transaction did not commit");
@@ -5991,11 +7707,11 @@ async function createCafePickupOrder(_root, args, context) {
   }
   throw new Error("Pickup order transaction retry limit exceeded");
 }
-var import_node_crypto6, ORDER_RETURN_QUERY, MAX_TRANSACTION_RETRIES;
+var import_node_crypto7, ORDER_RETURN_QUERY, MAX_TRANSACTION_RETRIES;
 var init_createCafePickupOrder = __esm({
   "features/keystone/mutations/createCafePickupOrder.ts"() {
     "use strict";
-    import_node_crypto6 = require("node:crypto");
+    import_node_crypto7 = require("node:crypto");
     init_access();
     init_coffeeCommandReceipt();
     init_idempotency();
@@ -6006,8 +7722,12 @@ var init_createCafePickupOrder = __esm({
     init_coffeeKdsAuthority();
     init_cafeStorefrontPolicy();
     init_cafeCustomerError();
+    init_drinkCreditRedemption();
+    init_subscriptionRedemption();
+    init_orderConfirmation();
     ORDER_RETURN_QUERY = `
-  id orderNumber status handoffCode customerName pickupName promisedAt subtotal tax tip total currencyCode secretKey requestFingerprint
+  id orderNumber status handoffCode customerName customerEmail pickupName promisedAt subtotal tax tip discount subscriptionRedemptionsCount total currencyCode secretKey requestFingerprint
+  store { name timezone }
   orderItems { id quantity itemNameSnapshot imagePathSnapshot customizationsSummary modifierSnapshot specialInstructions price }
 `;
     MAX_TRANSACTION_RETRIES = 3;
@@ -6083,7 +7803,7 @@ async function updateCafeOrderItemStatus(_root, args, context) {
     assertCoffeeStoreOwnership(order.storeId, storeId, "Cafe order");
     assertCoffeeStoreOwnership(item.storeId, storeId, "KDS order item");
     if (order.status === "open") throw new Error("Cannot bump an item before the pickup request is accepted");
-    if (status === "handed_off") assertCafeSettlement(order.payments || [], Number(order.total) - Number(order.discount || 0));
+    if (status === "handed_off") assertCafeSettlement(order.payments || [], Number(order.total));
     if (["cancelled", "refunded"].includes(order.status)) throw new Error(`Cannot bump an item on a ${order.status} order`);
     if (!["accepted", "paid", "in_bar_queue", "preparing", "ready", "completed"].includes(order.status)) throw new Error("KDS cafe order state is invalid");
     const receipt2 = await tx.coffeeCommandReceipt.findUnique({ where: { eventKey } });
@@ -6099,10 +7819,10 @@ async function updateCafeOrderItemStatus(_root, args, context) {
     const transition = evaluateKdsItemTransition(item.barStatus, status);
     if (transition.replay) throw new Error("KDS status replay requires the original command key");
     const now = /* @__PURE__ */ new Date();
-    const timestamp19 = itemTimestamp(status);
+    const timestamp21 = itemTimestamp(status);
     await tx.orderItem.update({
       where: { id: item.id },
-      data: { barStatus: status, ...timestamp19 ? { [timestamp19]: now } : {} }
+      data: { barStatus: status, ...timestamp21 ? { [timestamp21]: now } : {} }
     });
     const siblings = await tx.orderItem.findMany({ where: { orderId: item.orderId }, select: { barStatus: true } });
     const statuses = siblings.map((sibling) => {
@@ -6175,6 +7895,7 @@ async function getCafeOrder(_root, args, context) {
       paidAt
       customerEmail
       discount
+      subscriptionRedemptionsCount
       loyaltyAccount { id }
       payments { status amount refundIdempotencyKey }
       customer { id }
@@ -6192,6 +7913,9 @@ async function getCafeOrder(_root, args, context) {
     subtotal: order.subtotal,
     tax: order.tax,
     tip: order.tip || 0,
+    discount: order.discount || 0,
+    // What the discount was: a membership benefit, or a rewards free drink.
+    discountLabel: !order.discount ? null : order.subscriptionRedemptionsCount ? "Membership" : "Free drink (rewards)",
     total: order.total,
     currencyCode: order.currencyCode || "USD",
     specialInstructions: order.specialInstructions || null,
@@ -6200,7 +7924,7 @@ async function getCafeOrder(_root, args, context) {
     customerEmail: order.customerEmail || null,
     rewardsLinked: Boolean(order.loyaltyAccount?.id),
     rewardsEligible: (() => {
-      const payable = Number(order.total || 0) - Number(order.discount || 0);
+      const payable = Number(order.total || 0);
       return payable > 0 && hasCafeSettlement(Array.isArray(order.payments) ? order.payments : [], payable);
     })(),
     orderItems: await Promise.all((order.orderItems || []).map(async (item) => ({
@@ -6276,25 +8000,6 @@ var init_getCafeLoyaltyAccount = __esm({
   }
 });
 
-// features/keystone/mutations/loyaltyLink.ts
-function normalizeLoyaltyEmail(email) {
-  return email?.trim().toLowerCase() || null;
-}
-function loyaltyLinkDecision(input) {
-  const { account, user } = input;
-  if (!account || !user?.id) return "skip";
-  if (account.customerId) return account.customerId === user.id ? "linked" : "skip";
-  const email = normalizeLoyaltyEmail(user.email);
-  if (!email || email !== normalizeLoyaltyEmail(account.customerEmail)) return "skip";
-  if (user.loyaltyAccountId && user.loyaltyAccountId !== account.id) return "skip";
-  return "link";
-}
-var init_loyaltyLink = __esm({
-  "features/keystone/mutations/loyaltyLink.ts"() {
-    "use strict";
-  }
-});
-
 // features/keystone/mutations/applyCafeLoyalty.ts
 function normalizeEmail3(email) {
   return email?.trim().toLowerCase() || null;
@@ -6311,7 +8016,7 @@ async function applyCafeLoyalty(_root, args, context) {
   if (!args.orderId) throw new Error("Order id is required");
   if (!email) throw new Error("Customer email is required to apply loyalty");
   if (args.redeemDrinkCredit) {
-    throw new Error("Drink-credit redemption is unavailable until it is integrated with tender authorization");
+    throw cafeCustomerError("Use a free drink at checkout, when you place the order");
   }
   const customerName = args.customerName?.trim() || null;
   const customerPhone = normalizePhone2(args.customerPhone);
@@ -6352,7 +8057,7 @@ async function applyCafeLoyalty(_root, args, context) {
       throw cafeCustomerError("Use the email this order was placed with");
     }
     const payments = Array.isArray(order.payments) ? order.payments : [];
-    const payableAmount = Number(order.total || 0) - Number(order.discount || 0);
+    const payableAmount = Number(order.total || 0);
     if (payableAmount <= 0 || !hasCafeSettlement(payments, payableAmount)) throw cafeCustomerError("Rewards apply once the order is paid in full");
     if (order.loyaltyAccountId) {
       const receipt = await tx.coffeeCommandReceipt.findUnique({ where: { eventKey } });
@@ -6368,7 +8073,7 @@ async function applyCafeLoyalty(_root, args, context) {
       return String(order.loyaltyAccountId);
     }
     const now = /* @__PURE__ */ new Date();
-    const earnedPoints = pointsForSubtotal(Number(order.subtotal || 0));
+    const earnedPoints = pointsForSubtotal(Number(order.subtotal || 0) - Number(order.discount || 0));
     const existing = await tx.loyaltyAccount.findFirst({ where: { customerEmail: email } });
     const signedInUser = isOrderCustomer ? await tx.user.findUnique({ where: { id: String(order.customerId) }, select: { id: true, email: true, loyaltyAccount: { select: { id: true } } } }) : null;
     const signedIn = signedInUser ? { id: signedInUser.id, email: signedInUser.email, loyaltyAccountId: signedInUser.loyaltyAccount?.id || null } : null;
@@ -6514,7 +8219,7 @@ async function createPaymentFunction2(input) {
   return {
     success: true,
     provider: "pp_system_default",
-    providerPaymentId: `manual_${(0, import_node_crypto7.randomUUID)()}`,
+    providerPaymentId: `manual_${(0, import_node_crypto8.randomUUID)()}`,
     status: "pending",
     amount: input.amount,
     currencyCode: input.currencyCode,
@@ -6531,7 +8236,7 @@ async function refundPaymentFunction2(input) {
     providerPaymentId: input.providerPaymentId,
     status: "refunded",
     amount: input.amount,
-    data: { reason: input.reason || "operator_refund", boundary: "Cafe cash-ledger refund only. External card refunds require separately recorded terminal evidence." }
+    data: { reason: input.reason || "Refunded by staff", boundary: "Cafe cash-ledger refund only. External card refunds require separately recorded terminal evidence." }
   };
 }
 async function getPaymentStatusFunction2(input) {
@@ -6544,11 +8249,11 @@ async function handleWebhookFunction2(input) {
   void input;
   throw new Error("Manual/offline payments do not accept webhooks");
 }
-var import_node_crypto7;
+var import_node_crypto8;
 var init_manual = __esm({
   "features/integrations/payment/manual.ts"() {
     "use strict";
-    import_node_crypto7 = require("node:crypto");
+    import_node_crypto8 = require("node:crypto");
   }
 });
 
@@ -6775,31 +8480,6 @@ var init_paymentProviderAdapter = __esm({
   }
 });
 
-// features/keystone/lib/onlinePayment.ts
-function stripeKeysPresent(env = process.env) {
-  return Boolean(env.STRIPE_SECRET_KEY?.trim() && env.STRIPE_WEBHOOK_SECRET?.trim());
-}
-async function onlinePaymentReady(prisma) {
-  if (!stripeKeysPresent()) return false;
-  const provider = await prisma.paymentProvider.findUnique({ where: { code: "pp_stripe_stripe" }, select: { isInstalled: true } });
-  return provider?.isInstalled === true;
-}
-function validPaymentReturnUrl(value) {
-  if (typeof value !== "string" || value.length > 2e3) return null;
-  try {
-    const url = new URL(value);
-    if (!["https:", "http:"].includes(url.protocol) || url.pathname !== "/order-confirmed" || url.username || url.password) return null;
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-var init_onlinePayment = __esm({
-  "features/keystone/lib/onlinePayment.ts"() {
-    "use strict";
-  }
-});
-
 // features/keystone/mutations/initiateCafePaymentSession.ts
 async function initiateCafePaymentSession(_root, args, context) {
   if (!args.orderId) throw new Error("Order id is required");
@@ -6822,7 +8502,7 @@ async function initiateCafePaymentSession(_root, args, context) {
   const hasValidSecret = cafeReceiptKeyMatches(args.secretKey, order.secretKey);
   if (!isStaff && !isOwner && !hasValidSecret) throw cafeCustomerError("This order could not be verified");
   if (TERMINAL_ORDER_STATUSES2.has(order.status)) throw cafeCustomerError("This order can no longer be paid online");
-  const payableAmount = Math.max(0, Number(order.total || 0) - Number(order.discount || 0));
+  const payableAmount = Math.max(0, Number(order.total || 0));
   if (!Number.isSafeInteger(payableAmount) || payableAmount <= 0) throw cafeCustomerError("This order has nothing to pay");
   const payments = order.payments || [];
   if (payments.some((payment2) => payment2.status === "captured")) throw cafeCustomerError("This order is already paid");
@@ -6914,8 +8594,8 @@ async function initiateCafePaymentSession(_root, args, context) {
   } catch (error) {
     adapterResult3 = { success: false, provider: providerCode, status: "failed", error: error instanceof Error ? error.message : "Payment provider request failed" };
   }
-  await sudo.db.Payment.updateOne({
-    where: { id: payment.id },
+  const recorded = await context.prisma.payment.updateMany({
+    where: { id: payment.id, status: "pending" },
     data: {
       status: adapterResult3.success ? "pending" : "failed",
       providerPaymentId: adapterResult3.providerPaymentId || "",
@@ -6923,6 +8603,7 @@ async function initiateCafePaymentSession(_root, args, context) {
       failureMessage: adapterResult3.success ? "" : String(adapterResult3.error || "Payment provider request failed").slice(0, 500)
     }
   });
+  if (recorded.count !== 1) throw cafeCustomerError("This order was paid at the counter. There's nothing to pay online.");
   if (!adapterResult3.success) throw cafeCustomerError("Online payment couldn't start. Try again or pay at pickup.");
   return {
     success: true,
@@ -6970,13 +8651,16 @@ async function getCoffeeStore(_root, _args, context) {
       logoColor
       weeklyHours
       pickupLeadTimeMinutes
+      subscriptionsEnabled
     `
   });
   if (!store) return null;
   const contactEmail = String(store.contactEmail || "").trim();
   const isStaffLogin = contactEmail ? await context.prisma.user.count({ where: { email: { equals: contactEmail, mode: "insensitive" }, roleId: { not: null } } }) > 0 : false;
   const onlinePayment = await onlinePaymentReady(context.prisma).catch(() => false);
-  return { ...store, onlinePayment, contactEmail: isStaffLogin ? "" : contactEmail, logoIcon: sanitizeStoreLogoSvg(store.logoIcon || ""), logoColor: normalizeStoreLogoColor(store.logoColor) };
+  const { subscriptionsEnabled, ...publicStore } = store;
+  const membershipOffered = Boolean(subscriptionsEnabled) && onlinePayment && await context.prisma.subscriptionPlan.count({ where: { status: "active" } }).then((count) => count > 0).catch(() => false);
+  return { ...publicStore, onlinePayment, membershipOffered, contactEmail: isStaffLogin ? "" : contactEmail, logoIcon: sanitizeStoreLogoSvg(store.logoIcon || ""), logoColor: normalizeStoreLogoColor(store.logoColor) };
 }
 var init_getCoffeeStore = __esm({
   "features/keystone/mutations/getCoffeeStore.ts"() {
@@ -7219,7 +8903,7 @@ function cateringNumber(timezone, at = /* @__PURE__ */ new Date()) {
     date = `${part("year")}${part("month")}${part("day")}`;
   } catch {
   }
-  return `CAT-${date}-${(0, import_node_crypto8.randomBytes)(3).toString("hex").toUpperCase()}`;
+  return `CAT-${date}-${(0, import_node_crypto9.randomBytes)(3).toString("hex").toUpperCase()}`;
 }
 function validCateringEventAt(value, now = /* @__PURE__ */ new Date()) {
   const at = new Date(value);
@@ -7300,12 +8984,9 @@ async function requestCafeCatering(_root, args, context) {
   return cateringReceipt(row);
 }
 async function getCoffeeCustomerCatering(_root, _args, context) {
-  const customerId = context.session?.listKey === "User" ? context.session.itemId : null;
-  if (!customerId) throw new Error("Sign in to view catering requests");
-  const user = await context.prisma.user.findUnique({ where: { id: customerId }, select: { email: true } });
-  const email = String(user?.email || "").trim().toLowerCase();
-  if (!email) return [];
-  const rows = await context.prisma.cateringOrder.findMany({ where: { customerEmail: email }, orderBy: [{ eventAt: "desc" }, { id: "desc" }], take: 20 });
+  const customerId2 = context.session?.listKey === "User" ? context.session.itemId : null;
+  if (!customerId2) throw new Error("Sign in to view catering requests");
+  const rows = await context.prisma.cateringOrder.findMany({ where: { metadata: { path: ["customerId"], equals: customerId2 } }, orderBy: [{ eventAt: "desc" }, { id: "desc" }], take: 20 });
   return rows.map(cateringReceipt);
 }
 function planLoyaltyAdjustment(account, pointsDelta, drinkCreditsDelta) {
@@ -7343,6 +9024,9 @@ async function adjustCoffeeLoyaltyAccount(_root, args, context) {
     const requestFingerprint = fingerprintInput({ accountId: args.accountId, pointsDelta, drinkCreditsDelta, status, tier, note });
     const replay = await replayReceipt(tx, eventKey, storeId, requestFingerprint, "This adjustment was already recorded with different details. Refresh and try again.");
     if (replay) return replay;
+    const found = await tx.loyaltyAccount.findUnique({ where: { id: args.accountId }, select: { customerEmail: true } });
+    if (!found) throw new Error("Rewards account not found");
+    await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `loyalty-account:${String(found.customerEmail)}`);
     const account = await tx.loyaltyAccount.findUnique({ where: { id: args.accountId } });
     if (!account) throw new Error("Rewards account not found");
     assertCoffeeStoreOwnership(account.storeId, storeId, "Rewards account");
@@ -7407,11 +9091,11 @@ async function cancelCoffeePurchaseOrder(_root, args, context) {
     return updated;
   });
 }
-var import_node_crypto8, import_zod3, TX_OPTIONS6, CATERING_LEAD_HOURS, CATERING_HORIZON_DAYS, cateringInput, LOYALTY_STATUSES, LOYALTY_TIERS;
+var import_node_crypto9, import_zod3, TX_OPTIONS6, CATERING_LEAD_HOURS, CATERING_HORIZON_DAYS, cateringInput, LOYALTY_STATUSES, LOYALTY_TIERS;
 var init_coffeeCoverageCommands = __esm({
   "features/keystone/mutations/coffeeCoverageCommands.ts"() {
     "use strict";
-    import_node_crypto8 = require("node:crypto");
+    import_node_crypto9 = require("node:crypto");
     import_zod3 = require("zod");
     init_access();
     init_coffeeCommandReceipt();
@@ -7448,6 +9132,7 @@ async function updateSubscriptionStatus(_root, args, context) {
     if (!existing) throw new Error("Subscription not found");
     const storeId = await getPrimaryCoffeeStoreId(tx);
     assertCoffeeStoreOwnership(existing.storeId, storeId, "Subscription");
+    if (existing.stripeSubscriptionId || existing.checkoutSessionId) throw new Error("This membership is billed by card. Use its billing actions instead.");
     const transition = evaluateTransition(SUBSCRIPTION_TRANSITIONS, String(existing.status), args.status);
     if (transition.replay) return String(existing.id);
     const now = /* @__PURE__ */ new Date();
@@ -7530,6 +9215,7 @@ __export(giftCards_exports, {
   GIFT_CARD_AMOUNTS: () => GIFT_CARD_AMOUNTS,
   confirmCafeGiftCardOrder: () => confirmCafeGiftCardOrder,
   creditCafeGiftCardInTransaction: () => creditCafeGiftCardInTransaction,
+  emailGiftCardOnce: () => emailGiftCardOnce,
   getCafeGiftCardOptions: () => getCafeGiftCardOptions,
   getCafeGiftCards: () => getCafeGiftCards,
   giftCardTender: () => giftCardTender,
@@ -7542,7 +9228,7 @@ __export(giftCards_exports, {
   startCafeGiftCardCheckout: () => startCafeGiftCardCheckout
 });
 function newCode() {
-  return (0, import_node_crypto9.randomBytes)(6).toString("hex").toUpperCase().match(/.{4}/g).join("-");
+  return (0, import_node_crypto10.randomBytes)(6).toString("hex").toUpperCase().match(/.{4}/g).join("-");
 }
 function normalizeGiftCode(code) {
   const raw = String(code || "").toUpperCase().replace(/[^0-9A-F]/g, "");
@@ -7551,13 +9237,13 @@ function normalizeGiftCode(code) {
 function orderToken(giftCardId) {
   const secret = process.env.SESSION_SECRET || "";
   if (secret.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters long");
-  return (0, import_node_crypto9.createHmac)("sha256", secret).update(`coffee-gift:${giftCardId}`).digest("hex");
+  return (0, import_node_crypto10.createHmac)("sha256", secret).update(`coffee-gift:${giftCardId}`).digest("hex");
 }
 function tokenOk(giftCardId, token) {
   if (!giftCardId || !token || token.length !== 64) return false;
   const a = Buffer.from(orderToken(giftCardId));
   const b = Buffer.from(token);
-  return a.length === b.length && (0, import_node_crypto9.timingSafeEqual)(a, b);
+  return a.length === b.length && (0, import_node_crypto10.timingSafeEqual)(a, b);
 }
 function giftReturnBase(value) {
   if (typeof value !== "string" || value.length > 2e3) return null;
@@ -7664,7 +9350,34 @@ async function settleCafeGiftCard(prisma, giftCardId) {
       });
     }
   }
-  return prisma.giftCard.findUnique({ where: { id: card.id } });
+  const fresh = await prisma.giftCard.findUnique({ where: { id: card.id } });
+  if (fresh?.status === "active" && await emailGiftCardOnce(prisma, fresh)) return { ...fresh, emailedAt: /* @__PURE__ */ new Date() };
+  return fresh;
+}
+async function emailGiftCardOnce(prisma, card) {
+  const to = String(card.recipientEmail || card.purchaserEmail || "").trim();
+  if (!to || card.emailedAt) return false;
+  if (!card.activatedAt || Date.now() - new Date(card.activatedAt).getTime() > EMAIL_WINDOW_MS) return false;
+  const { mailConfigured: mailConfigured2, sendGiftCardEmail: sendGiftCardEmail2, storeLink: storeLink2 } = await Promise.resolve().then(() => (init_orderMail(), orderMail_exports));
+  if (!mailConfigured2()) return false;
+  const claimed = await prisma.giftCard.updateMany({ where: { id: card.id, emailedAt: null, status: "active" }, data: { emailedAt: /* @__PURE__ */ new Date() } });
+  if (!claimed.count) return false;
+  const store = await prisma.storeSetting.findUnique({ where: { id: card.storeId }, select: { name: true, timezone: true } });
+  const forSelf = !card.recipientEmail || String(card.recipientEmail).toLowerCase() === String(card.purchaserEmail || "").toLowerCase();
+  const result = await sendGiftCardEmail2({
+    to,
+    storeName: store?.name || "the caf\xE9",
+    amount: usd(card.initialValue),
+    code: card.code,
+    forSelf,
+    recipientName: card.recipientName || "there",
+    purchaserName: card.purchaserName || "A friend",
+    message: card.message || "",
+    expires: card.expiresAt ? new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: store?.timezone || "UTC" }).format(new Date(card.expiresAt)) : "it is used up",
+    link: storeLink2("/#menu")
+  });
+  if (!result.sent) await prisma.giftCard.updateMany({ where: { id: card.id }, data: { emailedAt: null } }).catch(() => void 0);
+  return result.sent;
 }
 async function confirmCafeGiftCardOrder(_root, args, context) {
   if (!tokenOk(args.giftCardId, args.token)) throw cafeCustomerError("We couldn't find that gift card order.");
@@ -7677,7 +9390,8 @@ async function confirmCafeGiftCardOrder(_root, args, context) {
     recipientName: card.recipientName,
     recipientEmail: card.recipientEmail,
     code: live ? card.code : null,
-    expiresAt: card.expiresAt ? new Date(card.expiresAt).toISOString() : null
+    expiresAt: card.expiresAt ? new Date(card.expiresAt).toISOString() : null,
+    emailedTo: live && card.emailedAt ? String(card.recipientEmail || card.purchaserEmail || "") || null : null
   };
 }
 async function settleCafeGiftCardFromWebhook(prisma, giftCardId) {
@@ -7790,11 +9504,11 @@ async function refundCafeGiftCard(_root, args, context) {
   }, { maxWait: 5e3, timeout: 2e4, isolationLevel: "ReadCommitted" });
   return cardView(result.card, true);
 }
-var import_node_crypto9, GIFT_CARD_AMOUNTS, EMAIL, usd, ledgerOf, giftCardTender;
+var import_node_crypto10, GIFT_CARD_AMOUNTS, EMAIL, usd, ledgerOf, EMAIL_WINDOW_MS, giftCardTender;
 var init_giftCards = __esm({
   "features/keystone/mutations/giftCards.ts"() {
     "use strict";
-    import_node_crypto9 = require("node:crypto");
+    import_node_crypto10 = require("node:crypto");
     init_access();
     init_cafeCustomerError();
     init_coffeeCommandReceipt();
@@ -7804,8 +9518,9 @@ var init_giftCards = __esm({
     EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     usd = (cents2) => `$${(cents2 / 100).toFixed(cents2 % 100 ? 2 : 0)}`;
     ledgerOf = (value) => Array.isArray(value) ? value : [];
+    EMAIL_WINDOW_MS = 2 * 864e5;
     giftCardTender = {
-      providerPaymentId: (code) => `gift_card:${normalizeGiftCode(code)}:${(0, import_node_crypto9.randomUUID)()}`,
+      providerPaymentId: (code) => `gift_card:${normalizeGiftCode(code)}:${(0, import_node_crypto10.randomUUID)()}`,
       codeOf: (providerPaymentId) => String(providerPaymentId || "").split(":")[1] || ""
     };
   }
@@ -7843,7 +9558,7 @@ async function refundCafePayment(_root, args, context) {
   const locator = await context.sudo().query.Payment.findOne({ where: { id: args.paymentId }, query: "id order { id }" });
   if (!locator?.order?.id) throw new Error("Payment order not found");
   const key = buildScopedIdempotencyKey(`refund:${args.paymentId}:${context.session?.itemId || "operator"}`, clientKey);
-  const reason = args.reason?.trim() || "operator_refund";
+  const reason = args.reason?.trim() || "Refunded by staff";
   const externalReference = args.externalRefundReference?.trim() || "";
   if (reason.length > 500 || externalReference.length > 200) throw new Error("Refund reason or terminal reference is too long");
   await context.prisma.$transaction(async (rawTx) => {
@@ -7884,14 +9599,19 @@ async function refundCafePayment(_root, args, context) {
     if (payment.refundIdempotencyKey && payment.refundIdempotencyKey !== key) throw new Error("A different refund request already owns this payment");
     const order = await tx.cafeOrder.findUnique({
       where: { id: payment.orderId },
-      select: { id: true, storeId: true, status: true, total: true, discount: true, loyaltyAccountId: true, payments: { select: { id: true, status: true, amount: true, refundIdempotencyKey: true } } }
+      select: { id: true, orderNumber: true, storeId: true, status: true, total: true, discount: true, loyaltyAccountId: true, orderItems: { select: { barStatus: true } }, payments: { select: { id: true, status: true, amount: true, refundIdempotencyKey: true } } }
     });
     if (!order) throw new Error("Payment order not found");
     assertCoffeeStoreOwnership(order.storeId, storeId, "Payment order");
-    evaluateTransition(CAFE_ORDER_TRANSITIONS, String(order.status), "refunded");
     const orderPayments = Array.isArray(order.payments) ? order.payments : [];
-    assertCafeSettlement(orderPayments, Number(order.total || 0) - Number(order.discount || 0));
-    if (!orderPayments.some((candidate) => candidate.id === payment.id && candidate.status === "captured")) throw new Error("Refund payment does not match the order's full settlement");
+    const duplicate = orderPayments.filter((candidate) => candidate.status === "captured").length > 1;
+    if (duplicate) {
+      if (!orderPayments.some((candidate) => candidate.id === payment.id && candidate.status === "captured")) throw new Error("Refund payment does not match the order's full settlement");
+    } else {
+      evaluateTransition(CAFE_ORDER_TRANSITIONS, String(order.status), "refunded");
+      assertCafeSettlement(orderPayments, Number(order.total || 0));
+      if (!orderPayments.some((candidate) => candidate.id === payment.id && candidate.status === "captured")) throw new Error("Refund payment does not match the order's full settlement");
+    }
     let shiftId = null;
     let shift = null;
     if (!isOnline && !isGiftCard) {
@@ -7907,7 +9627,7 @@ async function refundCafePayment(_root, args, context) {
         throw new Error(`Cash refund exceeds the ${(Math.max(0, drawerCashCents) / 100).toFixed(2)} expected in the payout drawer`);
       }
     }
-    if (order.loyaltyAccountId) {
+    if (order.loyaltyAccountId && !duplicate) {
       const account = await tx.loyaltyAccount.findUnique({ where: { id: order.loyaltyAccountId } });
       if (!account) throw new Error("Loyalty account requires reconciliation before refund");
       await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", `loyalty-account:${String(account.customerEmail)}`);
@@ -7947,18 +9667,25 @@ async function refundCafePayment(_root, args, context) {
     }
     const refundNote = isGiftCard ? `${reason}; returned to gift card` : isOnline ? `${reason}; card refund ${providerRefundId || "issued"}` : externalReference ? `${reason}; external terminal refund ${externalReference}` : reason;
     await tx.payment.update({ where: { id: payment.id }, data: { status: "refunded", refundIdempotencyKey: key, refundedAmount: amount, refundReason: refundNote, refundedAt: now, refundRegisterShiftId: shiftId, failureMessage: "" } });
-    await tx.cafeOrder.update({ where: { id: order.id }, data: { status: "refunded" } });
-    await tx.posOrder.updateMany({ where: { cafeOrderId: order.id, status: "paid" }, data: { status: "refunded" } });
-    await tx.paymentEvent.create({ data: { replayKey: `refund:${args.paymentId}`, storeId, providerCode: String(payment.provider || "manual"), providerEventId: providerRefundId || `refund:${args.paymentId}`, eventType: "payment.refunded", payloadHash: (0, import_node_crypto10.createHash)("sha256").update(requestFingerprint).digest("hex"), status: "processed", paymentId: payment.id, orderId: order.id, processedAt: now }, select: { id: true } });
+    if (!duplicate && order.orderItems.every((item) => ["new", "queued", null].includes(item.barStatus))) {
+      await releaseOrderReservations(tx, { id: String(order.id), orderNumber: String(order.orderNumber) }, storeId, actorId, now, "Refunded");
+    }
+    if (!duplicate) {
+      await restoreDrinkCreditInTx(tx, { id: String(order.id), orderNumber: String(order.orderNumber) }, "refunded");
+      await restoreMembershipRedemptions(tx, String(order.id), "Order refunded");
+      await tx.cafeOrder.update({ where: { id: order.id }, data: { status: "refunded" } });
+      await tx.posOrder.updateMany({ where: { cafeOrderId: order.id, status: "paid" }, data: { status: "refunded" } });
+    }
+    await tx.paymentEvent.create({ data: { replayKey: `refund:${args.paymentId}`, storeId, providerCode: String(payment.provider || "manual"), providerEventId: providerRefundId || `refund:${args.paymentId}`, eventType: "payment.refunded", payloadHash: (0, import_node_crypto11.createHash)("sha256").update(requestFingerprint).digest("hex"), status: "processed", paymentId: payment.id, orderId: order.id, processedAt: now }, select: { id: true } });
     await recordCoffeeCommandReceipt(tx, { storeId, eventKey: `payment:${args.paymentId}:refunded:v1`, eventType: "payment.refunded", aggregateType: "payment", aggregateId: args.paymentId, occurredAt: now, payload: { paymentId: args.paymentId, orderId: String(order.id), originalRegisterShiftId: String(payment.registerShiftId || "") || null, refundRegisterShiftId: shiftId, refundedBy: actorId, requestFingerprint, method: String(payment.method), amount, currencyCode: String(payment.currencyCode), reason, externalRefundReference: externalReference || null } });
   }, { maxWait: 5e3, timeout: 2e4, isolationLevel: "ReadCommitted" });
   return context.sudo().query.Payment.findOne({ where: { id: args.paymentId }, query: query4 });
 }
-var import_node_crypto10, query4;
+var import_node_crypto11, query4;
 var init_refundCafePayment = __esm({
   "features/keystone/mutations/refundCafePayment.ts"() {
     "use strict";
-    import_node_crypto10 = require("node:crypto");
+    import_node_crypto11 = require("node:crypto");
     init_coffeeCommandReceipt();
     init_idempotency();
     init_coffeeKdsAuthority();
@@ -7968,6 +9695,9 @@ var init_refundCafePayment = __esm({
     init_cafeCustomerError();
     init_loyaltyReversal();
     init_transitionPolicy();
+    init_drinkCreditRedemption();
+    init_subscriptionRedemption();
+    init_updateCafeOrderStatus();
     query4 = "id status method amount currencyCode providerPaymentId refundIdempotencyKey refundedAmount refundReason refundedAt order { id status } registerShift { id status } refundRegisterShift { id shiftNumber }";
   }
 });
@@ -8030,9 +9760,9 @@ function itemName(value) {
   return name2;
 }
 function shortDescription(value) {
-  const text35 = value.trim();
-  if (text35.length > 1e3) throw new Error("Short description must be 1000 characters or fewer");
-  return text35;
+  const text38 = value.trim();
+  if (text38.length > 1e3) throw new Error("Short description must be 1000 characters or fewer");
+  return text38;
 }
 function prepTime(value) {
   const minutes = Number(value);
@@ -8513,7 +10243,7 @@ async function recordCafePayment(_root, args, context) {
     if (args.externalCardApproved !== true) throw new Error("Confirm the card terminal approved this exact amount before recording the card payment");
     if (!/^[A-Za-z0-9#._:\/-]{4,64}$/.test(externalCardReference)) throw new Error("Enter the terminal approval or reference code (4-64 letters, numbers or #._:/-)");
   } else if (externalCardReference || args.externalCardApproved) throw new Error("A terminal reference applies only to an external card payment");
-  const providerPaymentId = args.method === "cash" ? `cash_${(0, import_node_crypto11.randomUUID)()}` : args.method === "gift_card" ? giftCardTender.providerPaymentId(giftCode) : `external_terminal:${externalCardReference}`;
+  const providerPaymentId = args.method === "cash" ? `cash_${(0, import_node_crypto12.randomUUID)()}` : args.method === "gift_card" ? giftCardTender.providerPaymentId(giftCode) : `external_terminal:${externalCardReference}`;
   const clientKey = normalizeIdempotencyKey(args.idempotencyKey);
   if (!clientKey) throw new Error("Recorded payment idempotency key is required");
   const scope = context.session?.listKey === "User" ? context.session.itemId : "operator";
@@ -8553,7 +10283,7 @@ async function recordCafePayment(_root, args, context) {
     if (payments.some((payment2) => ["pending", "authorized", "captured"].includes(String(payment2.status)))) {
       throw new Error("Order already has an active payment attempt");
     }
-    const amount = Number(order.total || 0) - Number(order.discount || 0);
+    const amount = Number(order.total || 0);
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Order payable amount is invalid");
     if (args.method === "card") {
       const duplicate = await tx.payment.findFirst({ where: { storeId, method: "card", providerPaymentId }, select: { id: true } });
@@ -8594,10 +10324,8 @@ async function recordCafePayment(_root, args, context) {
         provider: "pp_system_default",
         providerPaymentId,
         processedAt: settledAt,
-        registerShiftId: String(registerShift.id),
-        metadata: {
-          tender: args.method === "cash" ? { method: "cash", evidence: "cash_received_at_register" } : args.method === "gift_card" ? { method: "gift_card", evidence: "gift_card_ledger_debit", giftCardCode: giftCode } : { method: "external_card", evidence: "operator_attested_terminal_approval", terminalReference: externalCardReference, attestedById: actorId, attestedAt: settledAt.toISOString(), providerVerified: false }
-        }
+        registerShiftId: String(registerShift.id)
+        // Payment has no metadata column; the tender evidence is kept on the command receipt below.
       },
       select: { id: true }
     });
@@ -8621,17 +10349,17 @@ async function recordCafePayment(_root, args, context) {
       aggregateType: "payment",
       aggregateId: payment.id,
       occurredAt: settledAt,
-      payload: { paymentId: payment.id, orderId: String(order.id), orderNumber: String(order.orderNumber), registerShiftId: String(registerShift.id), recordedBy: actorId, method: args.method, amount, currencyCode: String(order.currencyCode || "USD"), externalCardReference: externalCardReference || null, requestFingerprint: fingerprintInput({ orderId: String(order.id), actorId, method: args.method, amount, externalCardReference: externalCardReference || null, externalCardApproved: args.method === "card" }) }
+      payload: { paymentId: payment.id, orderId: String(order.id), orderNumber: String(order.orderNumber), registerShiftId: String(registerShift.id), recordedBy: actorId, method: args.method, amount, currencyCode: String(order.currencyCode || "USD"), externalCardReference: externalCardReference || null, tender: args.method === "cash" ? { method: "cash", evidence: "cash_received_at_register" } : args.method === "gift_card" ? { method: "gift_card", evidence: "gift_card_ledger_debit", giftCardCode: giftCode } : { method: "external_card", evidence: "operator_attested_terminal_approval", terminalReference: externalCardReference, attestedById: actorId, attestedAt: settledAt.toISOString(), providerVerified: false }, requestFingerprint: fingerprintInput({ orderId: String(order.id), actorId, method: args.method, amount, externalCardReference: externalCardReference || null, externalCardApproved: args.method === "card" }) }
     });
     return payment.id;
   }, TX_OPTIONS10);
   return context.sudo().query.Payment.findOne({ where: { id: paymentId }, query: PAYMENT_QUERY });
 }
-var import_node_crypto11, TX_OPTIONS10, PAYMENT_QUERY;
+var import_node_crypto12, TX_OPTIONS10, PAYMENT_QUERY;
 var init_recordCafePayment = __esm({
   "features/keystone/mutations/recordCafePayment.ts"() {
     "use strict";
-    import_node_crypto11 = require("node:crypto");
+    import_node_crypto12 = require("node:crypto");
     init_coffeeOrderPolicy();
     init_onlinePaymentRelease();
     init_coffeeCommandReceipt();
@@ -8651,7 +10379,7 @@ function replayKey(providerCode, eventId) {
   return `${providerCode}:${eventId}`;
 }
 function payloadHash(rawBody) {
-  return (0, import_node_crypto12.createHash)("sha256").update(rawBody).digest("hex");
+  return (0, import_node_crypto13.createHash)("sha256").update(rawBody).digest("hex");
 }
 function assertSettlementMatches(payment, providerCode, verified) {
   if (payment.provider !== providerCode) throw new Error("Webhook provider does not match payment");
@@ -8694,6 +10422,14 @@ async function handleCafePaymentWebhook(_root, args, context) {
   }
   const key = replayKey(provider.code, verified.eventId);
   const hash = payloadHash(args.rawBody);
+  let membershipEvent = false;
+  if (verified.subscription) {
+    const seen = await context.prisma.paymentEvent.findUnique({ where: { replayKey: key }, select: { id: true, storeId: true, payloadHash: true, paymentId: true, orderId: true } });
+    if (!seen) {
+      const { handleCafeSubscriptionEvent: handleCafeSubscriptionEvent2 } = await Promise.resolve().then(() => (init_cafeSubscriptions(), cafeSubscriptions_exports));
+      membershipEvent = (await handleCafeSubscriptionEvent2(context.prisma, verified.subscription)).handled;
+    }
+  }
   return context.prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(
       "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
@@ -8710,8 +10446,9 @@ async function handleCafePaymentWebhook(_root, args, context) {
       if (existing.payloadHash !== hash) throw new Error("Webhook replay key is bound to different payload evidence");
       return { success: true, replayed: true, paymentId: existing.paymentId, orderId: existing.orderId };
     }
-    const payment = await findPayment(tx, provider.code, verified);
-    if (verified.status !== "ignored" && !payment) throw new Error("Webhook payment was not found");
+    const payment = membershipEvent ? null : await findPayment(tx, provider.code, verified);
+    const foreign = !payment && !verified.paymentId && !verified.orderId;
+    if (verified.status !== "ignored" && !payment && !membershipEvent && !foreign) throw new Error("Webhook payment was not found");
     if (payment) {
       assertCoffeeStoreOwnership(payment.storeId, storeId, "Payment");
       if (payment.order) assertCoffeeStoreOwnership(payment.order.storeId, storeId, "Payment order");
@@ -8751,7 +10488,7 @@ async function handleCafePaymentWebhook(_root, args, context) {
         providerEventId: verified.eventId,
         eventType: verified.eventType,
         payloadHash: hash,
-        status: verified.status === "ignored" ? "ignored" : "processed",
+        status: membershipEvent ? "processed" : verified.status === "ignored" || !payment ? "ignored" : "processed",
         paymentId: payment?.id || null,
         orderId: payment?.orderId || verified.orderId || null,
         processedAt: /* @__PURE__ */ new Date()
@@ -8761,19 +10498,19 @@ async function handleCafePaymentWebhook(_root, args, context) {
     await recordCoffeeCommandReceipt(tx, {
       storeId,
       eventKey: `payment-webhook:${key}:v1`,
-      eventType: `payment.${verified.status}`,
-      aggregateType: "payment",
+      eventType: membershipEvent ? "subscription.provider_event" : `payment.${payment ? verified.status : "ignored"}`,
+      aggregateType: membershipEvent ? "subscription" : "payment",
       aggregateId: payment?.id || verified.paymentId || verified.providerPaymentId || verified.eventId,
       payload: { providerCode: provider.code, providerEventId: verified.eventId, eventType: verified.eventType, status: verified.status, paymentId: payment?.id || null, orderId: payment?.orderId || verified.orderId || null, amount: verified.amount ?? null, currencyCode: verified.currencyCode || null }
     });
     return { success: true, replayed: false, paymentId: payment?.id || null, orderId: payment?.orderId || verified.orderId || null };
   }, { maxWait: 5e3, timeout: 1e4, isolationLevel: "Serializable" });
 }
-var import_node_crypto12, TERMINAL_UNSETTLED_ORDER_STATUSES;
+var import_node_crypto13, TERMINAL_UNSETTLED_ORDER_STATUSES;
 var init_handleCafePaymentWebhook = __esm({
   "features/keystone/mutations/handleCafePaymentWebhook.ts"() {
     "use strict";
-    import_node_crypto12 = require("node:crypto");
+    import_node_crypto13 = require("node:crypto");
     init_payment();
     init_paymentProviderAdapter();
     init_transitionPolicy();
@@ -9013,7 +10750,7 @@ function parseOnboardingData(input) {
   const errors = onboardingDataErrors(parsed.data);
   return errors.length ? { success: false, errors } : { success: true, data: parsed.data };
 }
-var import_zod4, BAR_STATIONS, MODIFIER_GROUPS2, INVENTORY_UNITS, INVENTORY_CATEGORIES, SUPPLIER_STATUSES, RECIPE_STATUSES, STAFF_ROLES, LOYALTY_STATUSES2, LOYALTY_TIERS2, MAX_QUANTITY, decimalString, int2, text34, name, storeInfoSchema, categorySchema, menuItemSchema, modifierSchema, inventorySchema, providerSchema, supplierSchema, recipeSchema, ingredientSchema, purchaseOrderSchema, staffShiftSchema, loyaltyAccountSchema, cateringOrderSchema, onboardingSchema;
+var import_zod4, BAR_STATIONS, MODIFIER_GROUPS2, INVENTORY_UNITS, INVENTORY_CATEGORIES, SUPPLIER_STATUSES, RECIPE_STATUSES, STAFF_ROLES, LOYALTY_STATUSES2, LOYALTY_TIERS2, MAX_QUANTITY, decimalString, int2, text37, name, storeInfoSchema, categorySchema, menuItemSchema, modifierSchema, inventorySchema, providerSchema, supplierSchema, recipeSchema, ingredientSchema, purchaseOrderSchema, staffShiftSchema, loyaltyAccountSchema, cateringOrderSchema, onboardingSchema;
 var init_onboardingSchema = __esm({
   "features/platform/onboarding/lib/onboardingSchema.ts"() {
     "use strict";
@@ -9039,14 +10776,14 @@ var init_onboardingSchema = __esm({
       return Number.isFinite(numeric) && numeric <= MAX_QUANTITY && (!positive3 || numeric > 0);
     }, positive3 ? `${label} must be greater than 0` : `${label} is too large`);
     int2 = (min, max) => import_zod4.z.number().int().min(min).max(max);
-    text34 = (max) => import_zod4.z.string().trim().max(max);
+    text37 = (max) => import_zod4.z.string().trim().max(max);
     name = import_zod4.z.string().trim().min(1).max(200);
     storeInfoSchema = import_zod4.z.object({
       name,
-      tagline: text34(300).default(""),
-      description: text34(2e3).default(""),
+      tagline: text37(300).default(""),
+      description: text37(2e3).default(""),
       address: import_zod4.z.string().trim().min(1, "Store address is required").max(500),
-      phone: text34(100).default(""),
+      phone: text37(100).default(""),
       contactEmail: import_zod4.z.string().trim().email("Enter a valid store contact email"),
       currencyCode: import_zod4.z.literal("USD").default("USD"),
       locale: import_zod4.z.literal("en-US").default("en-US"),
@@ -9061,10 +10798,10 @@ var init_onboardingSchema = __esm({
       // The merchant's own sales-tax rate; setup never assumes one.
       taxRateBasisPoints: import_zod4.z.number().min(PICKUP_LIMITS.taxRateBasisPoints.min).max(PICKUP_LIMITS.taxRateBasisPoints.max).refine((value) => Math.abs(Math.round(value * 100) - value * 100) < 1e-6, "Tax rate allows at most two decimals of a basis point")
     }).strict();
-    categorySchema = import_zod4.z.object({ name, description: text34(2e3).default(""), sortOrder: int2(0, 1e4).default(0) }).strict();
+    categorySchema = import_zod4.z.object({ name, description: text37(2e3).default(""), sortOrder: int2(0, 1e4).default(0) }).strict();
     menuItemSchema = import_zod4.z.object({
       name,
-      shortDescription: text34(1e3).default(""),
+      shortDescription: text37(1e3).default(""),
       price: int2(0, 1e6),
       prepTimeMinutes: int2(0, 240).default(5),
       barStation: import_zod4.z.enum(BAR_STATIONS).default("espresso_bar"),
@@ -9085,7 +10822,7 @@ var init_onboardingSchema = __esm({
       menuItemName: name,
       name,
       modifierGroup: import_zod4.z.enum(MODIFIER_GROUPS2).default("milk"),
-      modifierGroupLabel: text34(200).default("Modifier"),
+      modifierGroupLabel: text37(200).default("Modifier"),
       priceAdjustment: int2(-1e5, 1e5).default(0),
       defaultSelected: import_zod4.z.boolean().default(false),
       required: import_zod4.z.boolean().default(false),
@@ -9094,10 +10831,10 @@ var init_onboardingSchema = __esm({
     }).strict().refine((modifier) => modifier.minSelections <= modifier.maxSelections, "Modifier minimum selections cannot exceed the maximum");
     inventorySchema = import_zod4.z.object({
       name,
-      sku: text34(100).default(""),
+      sku: text37(100).default(""),
       unit: import_zod4.z.enum(INVENTORY_UNITS).default("each"),
       category: import_zod4.z.enum(INVENTORY_CATEGORIES).optional(),
-      supplierName: text34(200).optional(),
+      supplierName: text37(200).optional(),
       quantityOnHand: decimalString("Quantity on hand").optional(),
       currentStock: decimalString("Current stock").optional(),
       parLevel: decimalString("Par level").default("0"),
@@ -9109,20 +10846,20 @@ var init_onboardingSchema = __esm({
     supplierSchema = import_zod4.z.object({
       name,
       status: import_zod4.z.enum(SUPPLIER_STATUSES).default("active"),
-      contactName: text34(200).default(""),
+      contactName: text37(200).default(""),
       email: import_zod4.z.union([import_zod4.z.literal(""), import_zod4.z.string().trim().email("Enter a valid supplier email")]).default(""),
-      phone: text34(100).default(""),
+      phone: text37(100).default(""),
       leadTimeDays: int2(0, 365).default(0),
-      notes: text34(2e3).default("")
+      notes: text37(2e3).default("")
     }).strict();
     recipeSchema = import_zod4.z.object({
       name,
       menuItemName: name,
       status: import_zod4.z.enum(RECIPE_STATUSES).default("active"),
       yieldQuantity: decimalString("Recipe yield", { positive: true }).default("1"),
-      yieldUnit: text34(50).default("serving"),
-      prepInstructions: text34(4e3).default(""),
-      allergenNotes: text34(2e3).default("")
+      yieldUnit: text37(50).default("serving"),
+      prepInstructions: text37(4e3).default(""),
+      allergenNotes: text37(2e3).default("")
     }).strict();
     ingredientSchema = import_zod4.z.object({
       recipeName: name,
@@ -9131,7 +10868,7 @@ var init_onboardingSchema = __esm({
       quantity: decimalString("Ingredient quantity", { positive: true }),
       unit: import_zod4.z.enum(INVENTORY_UNITS),
       optional: import_zod4.z.boolean().default(false),
-      notes: text34(2e3).default("")
+      notes: text37(2e3).default("")
     }).strict();
     purchaseOrderSchema = import_zod4.z.object({
       poNumber: import_zod4.z.string().trim().min(1).max(100),
@@ -9142,7 +10879,7 @@ var init_onboardingSchema = __esm({
       status: import_zod4.z.literal("submitted"),
       orderedOffsetDays: int2(-365, 0),
       expectedOffsetDays: int2(0, 365),
-      notes: text34(2e3).default("")
+      notes: text37(2e3).default("")
     }).strict().refine((order) => Number(order.orderedQuantity) * order.unitCostCents <= Number.MAX_SAFE_INTEGER, "Purchase order total is too large");
     staffShiftSchema = import_zod4.z.object({
       shiftNumber: import_zod4.z.string().trim().min(1).max(100),
@@ -9150,12 +10887,12 @@ var init_onboardingSchema = __esm({
       status: import_zod4.z.literal("scheduled"),
       startsOffsetHours: int2(0, 24 * 60),
       durationHours: import_zod4.z.number().positive().max(24),
-      notes: text34(2e3).default("")
+      notes: text37(2e3).default("")
     }).strict();
     loyaltyAccountSchema = import_zod4.z.object({
       customerName: name,
       customerEmail: import_zod4.z.string().trim().email(),
-      customerPhone: text34(100).default(""),
+      customerPhone: text37(100).default(""),
       status: import_zod4.z.enum(LOYALTY_STATUSES2).default("active"),
       tier: import_zod4.z.enum(LOYALTY_TIERS2).default("regular"),
       pointsBalance: import_zod4.z.literal(0).default(0),
@@ -9170,9 +10907,9 @@ var init_onboardingSchema = __esm({
       status: import_zod4.z.literal("inquiry"),
       eventOffsetDays: int2(1, 730),
       guestCount: int2(1, 1e4),
-      deliveryAddress: text34(500).default(""),
+      deliveryAddress: text37(500).default(""),
       subtotalCents: import_zod4.z.literal(0),
-      notes: text34(2e3).default("")
+      notes: text37(2e3).default("")
     }).strict();
     onboardingSchema = import_zod4.z.object({
       storeInfo: storeInfoSchema,
@@ -9214,10 +10951,10 @@ function bump(counts, key) {
 function offsetDate(now, input) {
   return new Date(now.getTime() + (Number(input.days || 0) * 24 + Number(input.hours || 0)) * 60 * 60 * 1e3);
 }
-async function upsertNamed(list33, storeId, name2, data) {
-  const existing = await list33.findFirst({ where: { name: name2, storeId }, select: { id: true } });
+async function upsertNamed(list36, storeId, name2, data) {
+  const existing = await list36.findFirst({ where: { name: name2, storeId }, select: { id: true } });
   if (existing) return { ...existing, created: false };
-  return { ...await list33.create({ data, select: { id: true } }), created: true };
+  return { ...await list36.create({ data, select: { id: true } }), created: true };
 }
 async function runInTransaction(rawTx, data, userId, session, template) {
   await requireCurrentCoffeeCapability(rawTx, session, ["canManageOnboarding"], "You do not have permission to run coffee shop onboarding");
@@ -9463,7 +11200,7 @@ function scopedKey2(context, purpose, value) {
   return buildScopedIdempotencyKey(`${purpose}:${context.session?.itemId}`, normalized);
 }
 function reference(prefix, value) {
-  return `${prefix}-${(0, import_node_crypto13.createHash)("sha256").update(value).digest("hex").slice(0, 12).toUpperCase()}`;
+  return `${prefix}-${(0, import_node_crypto14.createHash)("sha256").update(value).digest("hex").slice(0, 12).toUpperCase()}`;
 }
 function expectedCash(shift) {
   return Number(shift.openingCashCents || 0) + Number(shift.cashSalesCents || 0) - Number(shift.cashRefundsCents || 0) + Number(shift.payInsCents || 0) - Number(shift.payOutsCents || 0);
@@ -9612,11 +11349,11 @@ async function closeRegisterShift(_root, args, context) {
     return closed;
   }, TX_OPTIONS11);
 }
-var import_node_crypto13, TX_OPTIONS11, MOVEMENT_TYPES;
+var import_node_crypto14, TX_OPTIONS11, MOVEMENT_TYPES;
 var init_registerShiftOperations = __esm({
   "features/keystone/mutations/registerShiftOperations.ts"() {
     "use strict";
-    import_node_crypto13 = require("node:crypto");
+    import_node_crypto14 = require("node:crypto");
     init_access();
     init_coffeeCommandReceipt();
     init_idempotency();
@@ -9640,7 +11377,7 @@ function scopedKey3(context, purpose, value) {
   return buildScopedIdempotencyKey(`${purpose}:${context.session?.itemId}`, normalized);
 }
 function shiftReference(key) {
-  return `STAFF-${(0, import_node_crypto14.createHash)("sha256").update(key).digest("hex").slice(0, 12).toUpperCase()}`;
+  return `STAFF-${(0, import_node_crypto15.createHash)("sha256").update(key).digest("hex").slice(0, 12).toUpperCase()}`;
 }
 function instant(value, label) {
   if (typeof value !== "string" || !INSTANT.test(value)) throw new Error(`${label} must be a full date and time`);
@@ -9755,11 +11492,11 @@ async function updateCoffeeStaffShiftStatus(_root, args, context) {
     return updated;
   }, TX_OPTIONS12);
 }
-var import_node_crypto14, STAFF_ROLES2, STAFF_TRANSITIONS, INSTANT, TX_OPTIONS12;
+var import_node_crypto15, STAFF_ROLES2, STAFF_TRANSITIONS, INSTANT, TX_OPTIONS12;
 var init_staffShiftOperations = __esm({
   "features/keystone/mutations/staffShiftOperations.ts"() {
     "use strict";
-    import_node_crypto14 = require("node:crypto");
+    import_node_crypto15 = require("node:crypto");
     init_access();
     init_coffeeCommandReceipt();
     init_coffeeKdsAuthority();
@@ -9807,7 +11544,7 @@ function scopedKey4(context, purpose, key) {
   return buildScopedIdempotencyKey(`${purpose}:${context.session?.itemId}`, normalized);
 }
 function reference2(prefix, key) {
-  return `${prefix}-${(0, import_node_crypto15.createHash)("sha256").update(key).digest("hex").slice(0, 12).toUpperCase()}`;
+  return `${prefix}-${(0, import_node_crypto16.createHash)("sha256").update(key).digest("hex").slice(0, 12).toUpperCase()}`;
 }
 function notesText(value) {
   const notes = typeof value === "string" ? value.trim() : "";
@@ -10160,7 +11897,7 @@ async function recordCoffeeStockCount(_root, args, context) {
   const inventoryItemId = requiredId(args.inventoryItemId, "Inventory item");
   const countedUnits = stockUnits(args.countedQuantity, "Counted quantity", { allowZero: true });
   const notes = notesText(args.notes);
-  const eventKey = `stock-count:${(0, import_node_crypto15.createHash)("sha256").update(key).digest("hex")}`;
+  const eventKey = `stock-count:${(0, import_node_crypto16.createHash)("sha256").update(key).digest("hex")}`;
   return serializable2(context, async (tx) => {
     await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(hashtext($1))", key);
     const { actorId, storeId } = await currentInventoryScope(tx, context);
@@ -10208,11 +11945,11 @@ async function recordCoffeeStockCount(_root, args, context) {
     return updated;
   });
 }
-var import_node_crypto15, TX_OPTIONS13, MAX_RETRIES, MAX_INT, WASTE_REASONS, WASTE_REASON_SET, COUNTED_OUTPUT_UNITS2, INSTANT2;
+var import_node_crypto16, TX_OPTIONS13, MAX_RETRIES, MAX_INT, WASTE_REASONS, WASTE_REASON_SET, COUNTED_OUTPUT_UNITS2, INSTANT2;
 var init_coffeeInventoryOperations = __esm({
   "features/keystone/mutations/coffeeInventoryOperations.ts"() {
     "use strict";
-    import_node_crypto15 = require("node:crypto");
+    import_node_crypto16 = require("node:crypto");
     init_access();
     init_coffeeCommandReceipt();
     init_store_locale_policy();
@@ -10242,6 +11979,10 @@ function extendGraphqlSchema(baseSchema) {
         confirmCafeGiftCardOrder(giftCardId: ID!, token: String!): CafeGiftCardOrder!
         getCafeGiftCards(search: String): CafeGiftCardList!
         lookupCafeGiftCard(code: String!): CafeGiftCardView!
+        getCafeMembershipPlans: CafeMembershipOffer!
+        getCafeMembership: CafeMembership
+        getCafeSubscriptionProgram(checkWebhook: Boolean): CafeSubscriptionProgram!
+        lookupCafeSubscribers(search: String!): [CafeSubscriberMatch!]!
         getCafeOrder(orderId: ID!, secretKey: String): CafeOrderProjection
         getCafeLoyaltyAccount(email: String!, orderId: ID, secretKey: String): CafeLoyaltyProjection
         getCoffeeKdsRecoveryScope: CoffeeKdsRecoveryScope
@@ -10273,6 +12014,9 @@ function extendGraphqlSchema(baseSchema) {
           externalCardReference: String
           externalCardApproved: Boolean
           cashTenderedCents: Int
+          redeemDrinkCredit: Boolean
+          useSubscription: Boolean
+          subscriptionId: ID
           items: [CafePickupOrderItemInput!]!
         ): CafeOrderReceipt!
 
@@ -10323,6 +12067,38 @@ function extendGraphqlSchema(baseSchema) {
           subscriptionId: ID!
           status: String!
         ): Subscription
+
+        startCafeSubscriptionCheckout(
+          planId: ID!
+          expectedPriceCents: Int!
+          returnUrl: String!
+          idempotencyKey: String!
+        ): CafeSubscriptionCheckout!
+
+        confirmCafeSubscription: CafeMembership
+
+        cancelCafeSubscription(resume: Boolean, idempotencyKey: String!): CafeMembership
+
+        setCafeSubscriptionsEnabled(enabled: Boolean!): CafeSubscriptionProgram!
+
+        saveCafeSubscriptionPlan(
+          planId: ID
+          name: String!
+          description: String
+          status: String!
+          priceCents: Int!
+          billingInterval: String!
+          percentOff: Int!
+          itemScope: String!
+          eligibleItemIds: [ID!]
+          extrasPolicy: String!
+          dailyLimit: Int
+          cycleLimit: Int
+          minMinutesBetween: Int
+          sortOrder: Int
+        ): SubscriptionPlan!
+
+        manageCafeSubscription(subscriptionId: ID!, action: String!, idempotencyKey: String!): Subscription
 
         updatePosOrderStatus(
           posOrderId: ID!
@@ -10613,6 +12389,7 @@ function extendGraphqlSchema(baseSchema) {
         weeklyHours: JSON
         pickupLeadTimeMinutes: Int
         onlinePayment: Boolean!
+        membershipOffered: Boolean!
       }
 
       type CoffeeOnboardingResult {
@@ -10651,8 +12428,26 @@ function extendGraphqlSchema(baseSchema) {
       }
 
       type CafeGiftCardOptions { online: Boolean! amounts: [Int!]! currencyCode: String! }
+      type CafeMembershipPlan { id: ID! name: String! description: String! priceCents: Int! billingInterval: String! benefits: [String!]! billing: [String!]! }
+      type CafeMembershipOffer { enabled: Boolean! currencyCode: String! plans: [CafeMembershipPlan!]! }
+      type CafeMembershipCharge { id: ID! status: String! amountCents: Int! refundedAmountCents: Int! paidAt: String periodStart: String periodEnd: String }
+      type CafeMembership {
+        id: ID! subscriptionNumber: String! status: String! planName: String! priceCents: Int! billingInterval: String! currencyCode: String! timezone: String!
+        memberCode: String entitled: Boolean! startedAt: String currentPeriodEnd: String renewsAt: String cancelAtPeriodEnd: Boolean! cancelledAt: String
+        benefits: [String!]! billing: [String!]! usedToday: Int! remainingToday: Int usedThisPeriod: Int! remainingThisPeriod: Int waitMinutes: Int!
+        payNowUrl: String charges: [CafeMembershipCharge!]!
+      }
+      type CafeSubscriptionCheckout { checkoutUrl: String! }
+      type CafeSubscriptionProgram {
+        enabled: Boolean! billingReady: Boolean! plansOnSale: Int! planCount: Int! liveMembers: Int! pastDueMembers: Int! canEnable: Boolean! blockers: [String!]!
+        webhook: String! missingEvents: [String!]! currencyCode: String! timezone: String!
+      }
+      type CafeSubscriberMatch {
+        subscriptionId: ID! memberName: String! memberEmail: String! planName: String! status: String! entitled: Boolean! summary: String! note: String!
+        remainingToday: Int remainingThisPeriod: Int waitMinutes: Int!
+      }
       type CafeGiftCardCheckout { success: Boolean! checkoutUrl: String }
-      type CafeGiftCardOrder { status: String! amount: Int! currencyCode: String! recipientName: String recipientEmail: String code: String expiresAt: String }
+      type CafeGiftCardOrder { status: String! amount: Int! currencyCode: String! recipientName: String recipientEmail: String code: String expiresAt: String emailedTo: String }
       type CafeGiftCardView {
         id: ID! code: String! status: String! initialValue: Int! balance: Int! currencyCode: String!
         purchaserName: String recipientName: String recipientEmail: String activatedAt: String expiresAt: String canRefund: Boolean!
@@ -10673,6 +12468,10 @@ function extendGraphqlSchema(baseSchema) {
         confirmCafeGiftCardOrder,
         getCafeGiftCards,
         lookupCafeGiftCard,
+        getCafeMembershipPlans,
+        getCafeMembership,
+        getCafeSubscriptionProgram,
+        lookupCafeSubscribers,
         getCoffeeCustomerOrders,
         getCoffeeCustomerCatering,
         getCafeOrder,
@@ -10701,6 +12500,12 @@ function extendGraphqlSchema(baseSchema) {
         adjustCoffeeLoyaltyAccount,
         cancelCoffeePurchaseOrder,
         updateSubscriptionStatus,
+        startCafeSubscriptionCheckout,
+        confirmCafeSubscription,
+        cancelCafeSubscription,
+        setCafeSubscriptionsEnabled,
+        saveCafeSubscriptionPlan,
+        manageCafeSubscription,
         updatePosOrderStatus,
         applyCafeLoyalty,
         initiateCafePaymentSession,
@@ -10754,6 +12559,7 @@ var init_mutations = __esm({
     init_updateCateringOrderStatus();
     init_coffeeCoverageCommands();
     init_updateSubscriptionStatus();
+    init_cafeSubscriptions();
     init_updatePosOrderStatus();
     init_refundCafePayment();
     init_recordCafePayment();
@@ -10769,96 +12575,35 @@ var init_mutations = __esm({
   }
 });
 
-// features/keystone/lib/email-layout.ts
-function storeNameFromEnv(fallback = "Coffee Shop") {
-  const match = /^\s*"?([^"<]+?)"?\s*</.exec(process.env.SMTP_FROM || "");
-  return match?.[1]?.trim() || fallback;
+// features/keystone/database-url.ts
+function pooledDatabaseUrl(url, role = "web") {
+  if (!url || !/^postgres(ql)?:\/\//.test(url)) return url;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (!parsed.searchParams.has("statement_cache_size")) parsed.searchParams.set("statement_cache_size", "0");
+  let options = parsed.searchParams.get("options") ?? "";
+  if (!/\bjit\s*=/.test(options)) options = `${options} -c jit=off`.trim();
+  if (!/\bidle_session_timeout\s*=/.test(options)) options = `${options} -c idle_session_timeout=60000`.trim();
+  parsed.searchParams.set("options", options);
+  if (!parsed.searchParams.has("max_idle_connection_lifetime")) parsed.searchParams.set("max_idle_connection_lifetime", "30");
+  if (!parsed.searchParams.has("pool_timeout")) parsed.searchParams.set("pool_timeout", "20");
+  const override = Number(process.env[OVERRIDE_ENV[role]]);
+  if (!parsed.searchParams.has("connection_limit")) parsed.searchParams.set("connection_limit", String(Number.isInteger(override) && override > 0 ? override : POOL_SIZES[role]));
+  return parsed.toString();
 }
-function emailButton(label, href) {
-  return `<table role="presentation" border="0" cellspacing="0" cellpadding="0" style="margin:8px 0 24px;">
-<tr><td class="em-btn" align="center" bgcolor="${C.button}" style="border-radius:8px;background:${C.button};">
-<a class="em-btn-a" href="${escapeHtml(href)}" target="_blank" style="display:inline-block;padding:14px 28px;font-family:${FONT};font-size:16px;font-weight:600;line-height:20px;color:${C.buttonText};text-decoration:none;border-radius:8px;">${escapeHtml(label)}</a>
-</td></tr></table>`;
-}
-function emailLayout(input) {
-  const store = escapeHtml(input.storeName || storeNameFromEnv());
-  const support = escapeHtml(input.supportEmail || SUPPORT_EMAIL);
-  return `<!DOCTYPE html>
-<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="x-apple-disable-message-reformatting">
-<meta name="color-scheme" content="light dark">
-<meta name="supported-color-schemes" content="light dark">
-<title>${escapeHtml(input.title)}</title>
-<style>
-:root { color-scheme: light dark; supported-color-schemes: light dark; }
-body { margin:0; padding:0; -webkit-text-size-adjust:100%; }
-a { color:${C.link}; }
-@media (max-width: 620px) { .em-pad { padding-left:20px !important; padding-right:20px !important; } }
-@media (prefers-color-scheme: dark) {
-  .em-canvas { background:#09090b !important; }
-  .em-card { background:#18181b !important; border-color:#27272a !important; }
-  .em-text { color:#fafafa !important; }
-  .em-muted { color:#a1a1aa !important; }
-  .em-line { border-color:#3f3f46 !important; }
-  .em-panel { background:#27272a !important; border-color:#3f3f46 !important; color:#fafafa !important; }
-  .em-btn { background:#fafafa !important; }
-  .em-btn-a { color:#18181b !important; }
-  .em-link { color:#fafafa !important; }
-}
-[data-ogsc] .em-text { color:#fafafa !important; }
-[data-ogsc] .em-muted { color:#a1a1aa !important; }
-[data-ogsb] .em-canvas { background:#09090b !important; }
-[data-ogsb] .em-card { background:#18181b !important; }
-</style>
-</head>
-<body class="em-canvas" style="margin:0;padding:0;background:${C.canvas};">
-${input.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(input.preheader)}</div>` : ""}
-<table role="presentation" class="em-canvas" width="100%" border="0" cellspacing="0" cellpadding="0" bgcolor="${C.canvas}" style="background:${C.canvas};">
-<tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;">
-<tr><td class="em-pad" style="padding:8px 32px 20px;font-family:${FONT};font-size:18px;line-height:24px;font-weight:700;letter-spacing:-0.01em;"><span class="em-text" style="color:${C.text};">${store}</span></td></tr>
-<tr><td class="em-card" bgcolor="${C.card}" style="background:${C.card};border:1px solid ${C.line};border-radius:12px;">
-<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
-<tr><td class="em-pad" style="padding:32px 32px 16px;">
-<h1 class="em-text" style="margin:0 0 16px;font-family:${FONT};font-size:24px;line-height:32px;font-weight:700;letter-spacing:-0.02em;color:${C.text};">${escapeHtml(input.title)}</h1>
-${input.body}
-</td></tr>
-</table>
-</td></tr>
-<tr><td class="em-pad" style="padding:20px 32px 8px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.subtle};">
-<span class="em-muted" style="color:${C.subtle};">${input.footerNote ? `${input.footerNote}<br>` : ""}Questions? Email <a class="em-link" href="mailto:${support}" style="color:${C.muted};text-decoration:underline;">${support}</a>.<br>${store}</span>
-</td></tr>
-</table>
-</td></tr>
-</table>
-</body>
-</html>`;
-}
-var SUPPORT_EMAIL, FONT, C, escapeHtml, p, emailParagraph, emailMuted;
-var init_email_layout = __esm({
-  "features/keystone/lib/email-layout.ts"() {
+var POOL_SIZES, OVERRIDE_ENV;
+var init_database_url = __esm({
+  "features/keystone/database-url.ts"() {
     "use strict";
-    SUPPORT_EMAIL = "hello@coffee-shop.openship.org";
-    FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
-    C = {
-      canvas: "#f4f4f5",
-      card: "#ffffff",
-      text: "#18181b",
-      muted: "#52525b",
-      subtle: "#71717a",
-      line: "#e4e4e7",
-      panel: "#fafafa",
-      button: "#18181b",
-      buttonText: "#ffffff",
-      link: "#18181b"
+    POOL_SIZES = { web: 5, worker: 2 };
+    OVERRIDE_ENV = {
+      web: "DATABASE_CONNECTION_LIMIT",
+      worker: "DATABASE_CONNECTION_LIMIT_WORKER"
     };
-    escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-    p = (html, style = "") => `<p class="em-text" style="margin:0 0 16px;font-family:${FONT};font-size:16px;line-height:24px;color:${C.text};${style}">${html}</p>`;
-    emailParagraph = p;
-    emailMuted = (html) => `<p class="em-muted" style="margin:0 0 16px;font-family:${FONT};font-size:14px;line-height:22px;color:${C.muted};">${html}</p>`;
   }
 });
 
@@ -10874,7 +12619,12 @@ var init_context = __esm({
     import_context = require("@keystone-6/core/context");
     init_keystone();
     PrismaModule = __toESM(require("@prisma/client"));
-    keystoneContext = globalThis.keystoneContext ?? (0, import_context.getContext)(keystone_default, PrismaModule);
+    init_database_url();
+    keystoneContext = globalThis.keystoneContext ?? (0, import_context.getContext)({
+      ...keystone_default,
+      // Apply runtime connection policy at the actual client boundary too.
+      db: { ...keystone_default.db, url: pooledDatabaseUrl(process.env.DATABASE_URL ?? keystone_default.db.url) }
+    }, PrismaModule);
     globalThis.keystoneContext = keystoneContext;
   }
 });
@@ -10912,17 +12662,18 @@ async function sendPasswordResetEmail(resetToken, to, baseUrl) {
       url: `${frontendUrl}${resetPath}?token=${encodeURIComponent(resetToken)}`
     })
   });
+  console.log(`password reset email sent: ${info.messageId || "no message id"}`);
   if (process.env.SMTP_USER?.includes("ethereal.email")) {
-    console.log(`\u{1F4E7} Message Sent!  Preview it at ${(0, import_nodemailer.getTestMessageUrl)(info)}`);
+    console.log(`\u{1F4E7} Message Sent!  Preview it at ${(0, import_nodemailer2.getTestMessageUrl)(info)}`);
   }
 }
-var import_nodemailer, transport;
+var import_nodemailer2, transport;
 var init_mail = __esm({
   "features/keystone/lib/mail.ts"() {
     "use strict";
-    import_nodemailer = require("nodemailer");
+    import_nodemailer2 = require("nodemailer");
     init_email_layout();
-    transport = (0, import_nodemailer.createTransport)({
+    transport = (0, import_nodemailer2.createTransport)({
       // @ts-ignore
       host: process.env.SMTP_HOST,
       port: process.env.SMTP_PORT,
@@ -10946,32 +12697,6 @@ function s3ForcePathStyle(endpoint2) {
 var init_s3_storage = __esm({
   "features/keystone/lib/s3-storage.ts"() {
     "use strict";
-  }
-});
-
-// features/keystone/database-url.ts
-function pooledDatabaseUrl(url, role = "web") {
-  if (!url || !/^postgres(ql)?:\/\//.test(url)) return url;
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return url;
-  }
-  if (parsed.searchParams.has("connection_limit")) return url;
-  const override = Number(process.env[OVERRIDE_ENV[role]]);
-  parsed.searchParams.set("connection_limit", String(Number.isInteger(override) && override > 0 ? override : POOL_SIZES[role]));
-  return parsed.toString();
-}
-var POOL_SIZES, OVERRIDE_ENV;
-var init_database_url = __esm({
-  "features/keystone/database-url.ts"() {
-    "use strict";
-    POOL_SIZES = { web: 15, worker: 5 };
-    OVERRIDE_ENV = {
-      web: "DATABASE_CONNECTION_LIMIT",
-      worker: "DATABASE_CONNECTION_LIMIT_WORKER"
-    };
   }
 });
 
@@ -11049,12 +12774,12 @@ function productionEnv(name2, developmentFallback) {
   }
   return developmentFallback;
 }
-var import_auth, import_core34, import_config, databaseURL, sessionSecret, sessionConfig, bucketName, region, accessKeyId, secretAccessKey, endpoint, withAuth, keystone_default;
+var import_auth, import_core37, import_config, databaseURL, sessionSecret, sessionConfig, bucketName, region, accessKeyId, secretAccessKey, endpoint, withAuth, keystone_default;
 var init_keystone = __esm({
   "features/keystone/index.ts"() {
     "use strict";
     import_auth = require("@keystone-6/auth");
-    import_core34 = require("@keystone-6/core");
+    import_core37 = require("@keystone-6/core");
     import_config = require("dotenv/config");
     init_models();
     init_revocableSession();
@@ -11145,7 +12870,7 @@ var init_keystone = __esm({
   `
     }));
     keystone_default = withAuth(
-      (0, import_core34.config)({
+      (0, import_core37.config)({
         db: {
           provider: "postgresql",
           url: pooledDatabaseUrl(databaseURL),
