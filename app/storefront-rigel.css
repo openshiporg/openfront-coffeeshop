@@ -1696,3 +1696,52 @@ ul.sf-line-mods { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
 /* A page title that heads a form inside a panel keeps the same gap as on the sign-in panel. */
 .sf-panel > .sf-page-title + * { margin-top: 1rem; }
 .sf-auth.sf-panel > .sf-page-title + * { margin-top: 0; }
+
+/* ---------- Dark design ----------
+ * Follows the phone or computer setting. Same layout and the same single accent; only
+ * the colour tokens change, so every component that reads them follows. */
+@media (prefers-color-scheme: dark) {
+  .sf-root {
+    --sf-paper: oklch(17% 0.006 255);
+    --sf-side-bg: oklch(14.5% 0.006 255);
+    --sf-card: oklch(21.5% 0.007 255);
+    --sf-wash: oklch(27% 0.008 255);
+    --sf-ink: oklch(95% 0.004 250);
+    --sf-ink-soft: oklch(84% 0.008 255);
+    --sf-ink-muted: oklch(76% 0.01 255);
+    --sf-ink-faint: oklch(68% 0.01 255);
+    --sf-line: oklch(29% 0.008 255);
+    --sf-line-strong: oklch(38% 0.01 255);
+
+    --sf-accent: oklch(74% 0.13 var(--sf-theme-hue));
+    --sf-accent-hover: oklch(80% 0.11 var(--sf-theme-hue));
+    --sf-accent-ink: oklch(80% 0.11 var(--sf-theme-hue));
+    --sf-accent-soft: oklch(30% 0.05 var(--sf-theme-hue));
+    --sf-on-accent: oklch(18% 0.03 var(--sf-theme-hue));
+    --sf-focus: oklch(74% 0.13 var(--sf-theme-hue));
+
+    --sf-open: oklch(74% 0.14 150);
+    --sf-open-soft: oklch(28% 0.04 150);
+    --sf-closed: oklch(72% 0.15 28);
+    --sf-pending: oklch(78% 0.13 75);
+    --sf-danger-ink: oklch(80% 0.11 28);
+    --sf-danger-bg: oklch(27% 0.05 28);
+    --sf-success-ink: oklch(82% 0.1 150);
+    --sf-success-bg: oklch(27% 0.04 150);
+
+    --sf-shadow: 0 1px 2px oklch(0% 0 0 / 0.3), 0 8px 24px -12px oklch(0% 0 0 / 0.55);
+    color-scheme: dark;
+  }
+
+  html:has(.sf-root),
+  html:has(.sf-root) body { background: oklch(17% 0.006 255); }
+
+  .sf-btn-ink:hover,
+  .sf-rail-checkout:hover { background: oklch(86% 0.004 250); }
+  a.sf-pickbar-where:hover,
+  .sf-pickbar .sf-pickpick-inline:hover { background: oklch(25% 0.008 255); }
+  .sf-cat:hover { background: oklch(100% 0 0 / 0.08); }
+  .sf-boxrow.is-changed { border-color: oklch(52% 0.08 var(--sf-theme-hue)); }
+  .sf-tray-totals { background: oklch(19% 0.006 255); }
+  .sf-sheet-scrim { background: oklch(0% 0 0 / 0.55); }
+}
