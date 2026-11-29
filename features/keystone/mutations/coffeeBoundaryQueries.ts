@@ -325,7 +325,7 @@ export async function getCoffeeOrderQueue(_root: unknown, args: { search?: strin
         // Payment state is a workflow fact for order/payment staff; tender details stay with payment managers.
         paymentState: canSeePaymentState ? paymentState : null,
         // An unfinished online page doesn't block counter payment: recording it closes the page first.
-        canRecordPayment: canManageOrders && canManagePayments && ["open", "accepted", "in_bar_queue", "preparing", "ready"].includes(status) && !activeEvidence.some((payment) => payment.status === "captured"),
+        canRecordPayment: canManageOrders && canManagePayments && ["open", "accepted", "in_bar_queue", "preparing", "ready"].includes(status) && !activeEvidence.some((payment) => payment.status === "captured") && number(ticket.total) > 0,
         // Loyalty staff get only an eligibility bit, not payment details.
         canApplyLoyalty: canManageLoyalty && settled && !loyaltyAccountId && Boolean(ticket.customerEmail) && !["cancelled", "refunded"].includes(status),
         loyaltyApplied: canManageLoyalty ? Boolean(loyaltyAccountId) : null,
