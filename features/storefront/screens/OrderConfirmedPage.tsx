@@ -43,6 +43,7 @@ function paymentLine(order: CafePickupOrder) {
   if (order.status === "refunded") return `Refunded · ${total}`;
   if (order.status === "cancelled") return null;
   if (order.paidAt || order.status === "paid") return `Paid · ${total}`;
+  if (order.total <= 0) return "Nothing to pay";
   return order.status === "completed" ? null : `Pay at pickup · ${total}`;
 }
 

@@ -33,7 +33,7 @@ export type CafeOrderQueueItem = {
   isRush?: boolean | null;
   isStale?: boolean | null;
   orderItems?: CafeOrderQueueItemSnapshot[] | null;
-  paymentState?: "unpaid" | "pending" | "paid" | "refunded" | null;
+  paymentState?: "unpaid" | "none" | "pending" | "paid" | "refunded" | null;
   canRecordPayment: boolean;
   canApplyLoyalty: boolean;
   loyaltyApplied?: boolean | null;

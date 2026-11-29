@@ -105,7 +105,7 @@ const STATUS_COLORS: Record<string, StatusTone> = {
 };
 const FULFILLMENT_LABELS: Record<string, string> = { pickup: "Pickup", counter: "Counter", dine_in: "Dine-in" };
 const SOURCE_LABELS: Record<string, string> = { online: "Online", pos: "POS", kiosk: "Kiosk", phone: "Phone" };
-const PAYMENT_STATE_LABELS: Record<string, string> = { unpaid: "Unpaid", pending: "Payment pending", paid: "Paid", refunded: "Refunded" };
+const PAYMENT_STATE_LABELS: Record<string, string> = { unpaid: "Unpaid", none: "Nothing to pay", pending: "Payment pending", paid: "Paid", refunded: "Refunded" };
 const BAR_STATUS_LABELS: Record<string, string> = { new: "New", queued: "Queued", preparing: "Preparing", ready: "Ready", handed_off: "Handed off", voided: "Voided" };
 // The bar line status that just repeats the order status. Only a line that differs gets its own label.
 const BAR_STATUS_MATCHING_ORDER: Record<string, string[]> = {
@@ -192,7 +192,7 @@ function OrderActions({ order, capabilities }: { order: CafeOrderQueueItem; capa
   return (
     <div className="space-y-2">
       {pendingPayment ? <p role="status" className="text-sm text-muted-foreground">Payment attempt awaiting its result.</p> : null}
-      {capabilities.canManageOrders && order.status === "open" && order.fulfillmentType === "pickup" ? <AcceptPickupAction orderId={order.id} paid={order.paymentState === "paid"} /> : null}
+      {capabilities.canManageOrders && order.status === "open" && order.fulfillmentType === "pickup" ? <AcceptPickupAction orderId={order.id} paid={order.paymentState === "paid" || order.paymentState === "none"} /> : null}
       {capabilities.canManageOrders ? <OrderStatusActions orderId={order.id} actions={order.actions} /> : null}
       {order.canRecordPayment ? <RecordPaymentActions orderId={order.id} total={order.total} /> : null}
       {order.refundablePayments.length ? <RefundPaymentActions payments={order.refundablePayments} /> : null}

@@ -316,7 +316,7 @@ export async function getCoffeeOrderQueue(_root: unknown, args: { search?: strin
       const unresolved = activeEvidence.some((payment) => payment.status === "pending" || payment.status === "authorized");
       const settled = hasCafeSettlement(paymentEvidence, number(ticket.total));
       const status = String(ticket.status);
-      const paymentState = unresolved ? "pending" : activeEvidence.some((payment) => payment.status === "captured") ? "paid" : paymentEvidence.some((payment) => payment.status === "refunded") ? "refunded" : "unpaid";
+      const paymentState = unresolved ? "pending" : activeEvidence.some((payment) => payment.status === "captured") ? "paid" : paymentEvidence.some((payment) => payment.status === "refunded") ? "refunded" : number(ticket.total) <= 0 ? "none" : "unpaid";
       return {
         ...ticket,
         status,
