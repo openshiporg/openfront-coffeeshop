@@ -171,13 +171,13 @@ export async function SubscriptionDetailPage({ id }: { id: string }) {
         {billed ? (
           <PlatformSection id="subscription-redemptions" title="Drinks on the plan" meta={subscription.redeemed}>
             {subscription.redemptions.length ? (
-              <PlatformTable label="Drinks redeemed on this membership" head={[{ label: "When" }, { label: "Drink" }, { label: "Where", className: "hidden md:table-cell" }, { label: "Order" }, { label: "Taken off", className: "text-right" }]}>
+              <PlatformTable label="Drinks redeemed on this membership" head={[{ label: "When" }, { label: "Drink" }, { label: "Where", className: "hidden md:table-cell" }, { label: "Order", className: "hidden md:table-cell" }, { label: "Taken off", className: "text-right" }]}>
                 {subscription.redemptions.map((redemption) => (
                   <tr key={redemption.id} className={redemption.status === "reversed" ? "text-muted-foreground" : undefined}>
-                    <td className={cn(platformTd, "whitespace-nowrap tabular-nums")}>{formatStoreDateTime(redemption.redeemedAt, store.timezone)}</td>
-                    <td className={cn(platformTd, "min-w-32")}>{redemption.itemName || "Drink"}{redemption.status === "reversed" ? <p className="text-xs">Given back{redemption.reverseReason ? `: ${redemption.reverseReason.toLowerCase()}` : ""}</p> : null}</td>
+                    <td className={cn(platformTd, "tabular-nums md:whitespace-nowrap")}>{formatStoreDateTime(redemption.redeemedAt, store.timezone)}</td>
+                    <td className={cn(platformTd, "min-w-0")}>{redemption.itemName || "Drink"}{redemption.order?.orderNumber ? <p className="text-xs tabular-nums text-muted-foreground [overflow-wrap:anywhere] md:hidden">{redemption.order.orderNumber}</p> : null}{redemption.status === "reversed" ? <p className="text-xs">Given back{redemption.reverseReason ? `: ${redemption.reverseReason.toLowerCase()}` : ""}</p> : null}</td>
                     <td className={cn(platformTd, "hidden whitespace-nowrap md:table-cell")}>{redemption.channel === "pos" ? "Counter" : "Online"}</td>
-                    <td className={cn(platformTd, "whitespace-nowrap tabular-nums")}>{redemption.order?.orderNumber || "—"}</td>
+                    <td className={cn(platformTd, "hidden whitespace-nowrap tabular-nums md:table-cell")}>{redemption.order?.orderNumber || "—"}</td>
                     <td className={cn(platformTd, "whitespace-nowrap text-right tabular-nums")}>{formatMoney(redemption.discountCents, store.currencyCode)}</td>
                   </tr>
                 ))}

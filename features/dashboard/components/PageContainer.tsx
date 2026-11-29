@@ -40,18 +40,18 @@ export function PageContainer({ children, title, header, breadcrumbs }: PageCont
           <Separator orientation="vertical" className="mr-2 h-4" />
           
           {breadcrumbs && breadcrumbs.length > 0 && (
-            <Breadcrumb>
-              <BreadcrumbList>
+            <Breadcrumb className="min-w-0">
+              <BreadcrumbList className="max-sm:flex-nowrap">
                 {breadcrumbs.map((item, index) => (
                   <React.Fragment key={index}>
-                    {/* Phones keep the last two crumbs so the trail stays on one line next to the header buttons. */}
-                    <BreadcrumbItem className={index < breadcrumbs.length - 2 ? 'max-sm:hidden' : undefined}>
+                    {/* Phones keep the last two crumbs on one line next to the header buttons; a long last crumb is cut with an ellipsis. */}
+                    <BreadcrumbItem className={index < breadcrumbs.length - 2 ? 'max-sm:hidden' : index === breadcrumbs.length - 1 ? 'min-w-0' : 'shrink-0'}>
                       {item.type === 'link' && item.href ? (
                         <BreadcrumbLink href={item.href}>
                           {item.label}
                         </BreadcrumbLink>
                       ) : (
-                        <BreadcrumbPage>{item.label}</BreadcrumbPage>
+                        <BreadcrumbPage className="max-sm:block max-sm:truncate">{item.label}</BreadcrumbPage>
                       )}
                     </BreadcrumbItem>
                     {index < breadcrumbs.length - 1 && <BreadcrumbSeparator className={index < breadcrumbs.length - 2 ? 'max-sm:hidden' : undefined} />}
