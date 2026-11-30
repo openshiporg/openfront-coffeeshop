@@ -300,7 +300,7 @@ export async function OrderListPage({
               key={option.value}
               href={orderQueueHref({ search, status: "all", fulfillment, tab: option.value })}
               aria-current={tab === option.value ? "page" : undefined}
-              className="inline-flex min-h-10 items-center rounded-[6px] px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
+              className="inline-flex min-h-11 md:min-h-10 items-center rounded-[6px] px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
             >
               {option.label}
             </Link>

@@ -293,7 +293,7 @@ export async function CafeReportsPage({ searchParams }: { searchParams?: Promise
             <p className="text-sm tabular-nums"><Link href="/dashboard/platform/orders" className="font-medium underline decoration-border underline-offset-4 hover:decoration-foreground">{count(sales.openTicketCount)} open tickets now, {count(sales.readyTicketCount)} ready</Link></p>
           ) : null}
           {mismatch ? <p role="alert" className="text-sm text-destructive">Payments use more than one currency; collected totals can&apos;t be combined.</p> : null}
-          {collections && collections.needsReviewCount > 0 ? <p role="status" className="text-sm text-muted-foreground">{collections.needsReviewCount === 1 ? "1 payment has refund details needing review; included as recorded." : `${count(collections.needsReviewCount)} payments have refund details needing review; included as recorded.`} <Link href="/dashboard/payments" className="font-medium underline decoration-border underline-offset-4 hover:decoration-foreground">Open payments</Link></p> : null}
+          {collections && collections.needsReviewCount > 0 ? <p role="status" className="text-sm text-muted-foreground">{collections.needsReviewCount === 1 ? "1 payment has refund details needing review; included as recorded." : `${count(collections.needsReviewCount)} payments have refund details needing review; included as recorded.`} <Link href="/dashboard/payments" className="tap-target font-medium underline decoration-border underline-offset-4 hover:decoration-foreground">Open payments</Link></p> : null}
 
           {hasActivity || previousActivity ? (
             <PlatformTable
