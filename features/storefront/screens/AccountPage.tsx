@@ -160,7 +160,7 @@ async function AccountContent({ searchParams }: { searchParams: Promise<{ after?
                       <ChevronRight className="size-4 text-[var(--sf-ink-faint)]" aria-hidden="true" />
                     </span>
                     <span className="sf-order-row-sub">
-                      {STATUS_LABELS[order.status] || order.status.replaceAll("_", " ")}
+                      {order.paidAt && ["open", "accepted", "paid"].includes(order.status) ? "Paid" : STATUS_LABELS[order.status] || order.status.replaceAll("_", " ")}
                       {orderDate(order.createdAt, store?.timezone) ? `, ${orderDate(order.createdAt, store?.timezone)}` : ""}
                     </span>
                   </Link>

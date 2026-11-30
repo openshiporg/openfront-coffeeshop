@@ -465,7 +465,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         storeId: ID!
         order: CoffeeKdsCommandOrder!
       }
-      type CoffeeCustomerOrder { id: ID!, orderNumber: String!, status: String!, total: Int!, currencyCode: String!, createdAt: DateTime! }
+      type CoffeeCustomerOrder { id: ID!, orderNumber: String!, status: String!, total: Int!, currencyCode: String!, createdAt: DateTime!, paidAt: DateTime }
       type CoffeeCustomerOrderPage { orders: [CoffeeCustomerOrder!]!, nextCursor: ID }
       type CoffeeStorefrontSettings {
         name: String!

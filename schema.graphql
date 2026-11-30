@@ -5545,6 +5545,7 @@ type CoffeeCustomerOrder {
   total: Int!
   currencyCode: String!
   createdAt: DateTime!
+  paidAt: DateTime
 }
 
 type CoffeeCustomerOrderPage {

@@ -38,7 +38,7 @@ export async function getCoffeeCustomerOrders(_root: unknown, args: { after?: st
       ...(anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {}),
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 21,
-    select: { id: true, orderNumber: true, status: true, total: true, currencyCode: true, createdAt: true },
+    select: { id: true, orderNumber: true, status: true, total: true, currencyCode: true, createdAt: true, paidAt: true },
   });
   return { orders: rows.slice(0, 20), nextCursor: rows.length > 20 ? rows[19].id : null };
 }
