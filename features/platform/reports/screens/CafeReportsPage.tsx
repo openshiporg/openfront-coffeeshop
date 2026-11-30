@@ -261,7 +261,7 @@ export async function CafeReportsPage({ searchParams }: { searchParams?: Promise
     ledger.push({ label: "Tips", current: sales.tipCents, previous: previous?.sales?.tipCents ?? null, format: moneyOrNull });
     ledger.push({ label: "Discounts", current: sales.discountCents, previous: previous?.sales?.discountCents ?? null, format: moneyOrNull, invert: true });
     ledger.push({ label: "Tax", current: sales.taxCents, previous: previous?.sales?.taxCents ?? null, format: moneyOrNull });
-    ledger.push({ label: "Avg fulfillment (min)", current: sales.averageFulfillmentMinutes, previous: previous?.sales?.averageFulfillmentMinutes ?? null, format: countOrNull, invert: true });
+    ledger.push({ label: "Typical order to pickup (min, median)", current: sales.averageFulfillmentMinutes, previous: previous?.sales?.averageFulfillmentMinutes ?? null, format: countOrNull, invert: true });
   }
   const headline = collections && !mismatch
     ? { label: "net collected", value: collections.netCollectedCents, previous: previous?.collections?.netCollectedCents ?? null }
@@ -293,7 +293,7 @@ export async function CafeReportsPage({ searchParams }: { searchParams?: Promise
             <p className="text-sm tabular-nums"><Link href="/dashboard/platform/orders" className="font-medium underline decoration-border underline-offset-4 hover:decoration-foreground">{count(sales.openTicketCount)} open tickets now, {count(sales.readyTicketCount)} ready</Link></p>
           ) : null}
           {mismatch ? <p role="alert" className="text-sm text-destructive">Payments use more than one currency; collected totals can&apos;t be combined.</p> : null}
-          {collections && collections.needsReviewCount > 0 ? <p role="status" className="text-sm text-muted-foreground">{collections.needsReviewCount === 1 ? "1 payment has refund details needing review; included as recorded." : `${count(collections.needsReviewCount)} payments have refund details needing review; included as recorded.`}</p> : null}
+          {collections && collections.needsReviewCount > 0 ? <p role="status" className="text-sm text-muted-foreground">{collections.needsReviewCount === 1 ? "1 payment has refund details needing review; included as recorded." : `${count(collections.needsReviewCount)} payments have refund details needing review; included as recorded.`} <Link href="/dashboard/payments" className="font-medium underline decoration-border underline-offset-4 hover:decoration-foreground">Open payments</Link></p> : null}
 
           {hasActivity || previousActivity ? (
             <PlatformTable

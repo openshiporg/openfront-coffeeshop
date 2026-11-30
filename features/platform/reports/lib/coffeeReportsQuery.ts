@@ -66,7 +66,7 @@ async function salesSection(context: Context, storeId: string, range: { start: D
     context.prisma.cafeOrder.groupBy({ by: ["status"], where: { storeId, createdAt }, _count: { _all: true } }),
     context.prisma.cafeOrder.aggregate({ where: completedInPeriod, _count: { _all: true }, _sum: { subtotal: true, tax: true, tip: true, discount: true, total: true } }),
     context.prisma.$queryRawUnsafe<Array<{ count: number; minutes: number | null }>>(
-      `SELECT COUNT(*)::int AS "count", AVG(EXTRACT(EPOCH FROM ("completedAt" - "createdAt")) / 60)::float8 AS "minutes"
+      `SELECT COUNT(*)::int AS "count", percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM ("completedAt" - "createdAt")) / 60)::float8 AS "minutes"
        FROM "CafeOrder"
        WHERE "store" = $1 AND "status" = 'completed' AND "completedAt" IS NOT NULL AND "completedAt" >= "createdAt"
          AND "createdAt" >= ($2::timestamptz AT TIME ZONE 'UTC') AND "createdAt" < ($3::timestamptz AT TIME ZONE 'UTC')`,
