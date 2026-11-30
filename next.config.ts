@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   //   ignoreBuildErrors: true,
   // },
   experimental: {
+    // Safari/WebKit refuses the 307 that this check sends when an _rsc value and its router headers disagree,
+    // so every storefront tap became a full page reload (QA r1 #4, r2 #2). Railway serves straight from the app
+    // with no shared CDN cache for the check to protect, and RSC responses still Vary on the router headers.
+    validateRSCRequestHeaders: false,
     serverActions: {
       bodySizeLimit: '10mb',
     },
