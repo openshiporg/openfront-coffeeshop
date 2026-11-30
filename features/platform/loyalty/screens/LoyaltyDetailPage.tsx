@@ -276,7 +276,7 @@ export async function LoyaltyDetailPage({ id, eventsPage, ordersPage, adjust = f
                     <span>{formatStoreDateTime(event.createdAt, timezone)}</span>
                     {event.createdBy?.name ? <span>{event.createdBy.name}</span> : null}
                     {event.order?.orderNumber ? (
-                      <Link href={`/dashboard/platform/orders?search=${encodeURIComponent(event.order.orderNumber)}`} className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline">
+                      <Link href={`/dashboard/platform/orders?search=${encodeURIComponent(event.order.orderNumber)}`} className="tap-target inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline">
                         #{event.order.orderNumber}<ArrowUpRight className="size-3" aria-hidden="true" />
                       </Link>
                     ) : null}

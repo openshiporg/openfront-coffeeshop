@@ -182,3 +182,26 @@ h3.tiptap-heading + h2.tiptap-heading {
 	margin: 1.5rem 0;
 	padding-left: 1rem;
 }
+
+
+/* Phones (QA r1 #9): links that sit in running text still get a 44px tap target, form fields use 16px text so
+   iOS does not zoom in on focus, and a table that scrolls sideways shows a soft edge on the side with more. */
+@media (max-width: 767px) {
+  a[href^="mailto:"], a[href^="tel:"], .tap-target {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+  }
+}
+.platform-scroll-cue {
+  background:
+    linear-gradient(to right, var(--background) 30%, transparent) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--background) 30%, transparent) right center / 40px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 16%, transparent), transparent) left center / 14px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in oklab, var(--foreground) 16%, transparent), transparent) right center / 14px 100% no-repeat scroll;
+  background-color: var(--background);
+}

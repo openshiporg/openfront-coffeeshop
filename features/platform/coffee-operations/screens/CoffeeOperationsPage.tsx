@@ -76,7 +76,7 @@ function RecordList({ id, title, href, rows, empty, valueLabel = '' }: { id: str
     <section aria-labelledby={id} className="min-w-0 space-y-2">
       <header className="flex items-baseline justify-between gap-3">
         <h3 id={id} className="text-sm font-semibold">{title}<span className="ml-1.5 font-normal tabular-nums text-muted-foreground">{rows.length}</span></h3>
-        <Link href={href} className="inline-flex items-center gap-0.5 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">All<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>
+        <Link href={href} className="tap-target inline-flex items-center gap-0.5 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">All<ArrowUpRight className="size-3.5" aria-hidden="true" /></Link>
       </header>
       {rows.length ? (
         <PlatformTable

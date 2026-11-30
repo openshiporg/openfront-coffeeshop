@@ -50,7 +50,7 @@ export function PlatformEmpty({ children, className }: { children: ReactNode; cl
 }
 
 /** Dense operator table: hairline frame, muted header band, 40px rows. Rows use `platformTd`. */
-export const platformTableWrap = "relative min-w-0 overflow-x-auto rounded-[6px] border bg-background";
+export const platformTableWrap = "platform-scroll-cue relative min-w-0 overflow-x-auto rounded-[6px] border bg-background";
 export const platformTh = "h-9 whitespace-nowrap border-b bg-muted/40 px-3 text-left align-middle text-xs font-medium text-muted-foreground";
 export const platformTd = "border-b px-3 py-2.5 align-top [tr:last-child>&]:border-b-0";
 

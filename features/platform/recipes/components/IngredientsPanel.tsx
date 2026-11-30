@@ -147,7 +147,7 @@ export function IngredientsPanel({
                       {row.optional ? <span className="ml-2 text-xs font-normal text-muted-foreground">Optional</span> : null}
                     </p>
                     {item ? (
-                      <Link href={`/dashboard/platform/inventory/${item.id}`} className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                      <Link href={`/dashboard/platform/inventory/${item.id}`} className="tap-target inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
                         <span className="truncate">{item.name || "Inventory item"}</span><ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
                       </Link>
                     ) : null}

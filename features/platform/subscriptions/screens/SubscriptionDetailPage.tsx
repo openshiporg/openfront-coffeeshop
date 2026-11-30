@@ -131,7 +131,7 @@ export async function SubscriptionDetailPage({ id }: { id: string }) {
                 <ul className="list-disc space-y-1 rounded-[6px] border bg-card p-4 pl-9 text-sm">
                   {describeSubscriptionTerms(terms).slice(0, -1).map((line) => <li key={line}>{line}</li>)}
                 </ul>
-                {subscription.plan ? <Link href="/dashboard/platform/subscriptions?view=plans" className="text-sm font-medium underline underline-offset-4">Plans</Link> : null}
+                {subscription.plan ? <Link href="/dashboard/platform/subscriptions?view=plans" className="tap-target text-sm font-medium underline underline-offset-4">Plans</Link> : null}
               </PlatformSection>
             ) : null}
             {account ? (

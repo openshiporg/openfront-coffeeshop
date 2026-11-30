@@ -155,7 +155,7 @@ export function MenuManager({ data, filters }: { data: MenuManagerData; filters:
             <Label htmlFor="menu-search" className="sr-only">Search menu</Label>
             <Input id="menu-search" name="q" type="search" enterKeyHint="search" defaultValue={filters.search} placeholder="Item, description or option" maxLength={200} className="h-9 rounded-[6px] pl-8" />
           </div>
-          {filtered && <Link href={MENU_PATH} className="px-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Clear</Link>}
+          {filtered && <Link href={MENU_PATH} className="tap-target justify-center px-1 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Clear</Link>}
         </form>
         <nav aria-label="Category">
           <PillTrack label="Category">
