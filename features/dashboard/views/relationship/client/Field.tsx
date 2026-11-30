@@ -58,14 +58,14 @@ function LinkToRelatedItems({ itemId, value, list, refFieldKey }: any) {
   if (value?.kind === "many") {
     const query = constructQuery({ refFieldKey, value, itemId });
     return (
-      <Button variant="ghost" className="h-auto min-h-9 max-w-full whitespace-normal text-left">
+      <Button asChild variant="ghost" className="h-auto min-h-9 max-w-full whitespace-normal text-left">
         <Link href={`/dashboard/${list?.path ?? ''}?${query}`} className="break-words">View related {list?.plural ?? 'items'}</Link>
       </Button>
     );
   }
 
   return (
-    <Button variant="ghost">
+    <Button asChild variant="ghost">
       <Link href={`/dashboard/${list?.path ?? ''}/${value?.value?.id ?? ''}`}>
         View {list?.singular ?? 'item'} details
       </Link>

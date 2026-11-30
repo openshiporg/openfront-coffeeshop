@@ -120,7 +120,7 @@ type CurrentResult = {
   lastClosed: Array<{ id: string; shiftNumber: string | null; registerName: string | null; closedAt: string | null; closedBy: { id: string; name: string | null } | null; expectedCashCents: number | null; countedCashCents: number | null; cashVarianceCents: number | null }> | null;
 };
 
-const linkButton = "inline-flex h-9 items-center justify-center gap-1.5 rounded-[6px] px-3.5 text-sm font-medium transition-[background-color,opacity,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+const linkButton = "inline-flex h-11 md:h-9 items-center justify-center gap-1.5 rounded-[6px] px-3.5 text-sm font-medium transition-[background-color,opacity,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 const primaryLink = `${linkButton} bg-foreground text-background hover:opacity-90`;
 const outlineLink = `${linkButton} border bg-background hover:bg-muted`;
 

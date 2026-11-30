@@ -219,7 +219,8 @@ export function ListTable({
   };
 
   // Convert Set to Array for rendering
-  const selectedFieldsArray = Array.from(selectedFields);
+  // The id is always fetched, but a raw database id is not a useful first column; the first field and the View link open the item.
+  const selectedFieldsArray = Array.from(selectedFields).filter((fieldKey) => fieldKey !== 'id' || selectedFields.size === 1);
 
   return (
     <div className="relative">

@@ -23,7 +23,7 @@ const tabClass = (active: boolean, size: "sm" | "md") =>
   cn(
     "-mb-px inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap border-b-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
     // 44px tall on phones (tap target), compact from md up.
-    size === "md" ? "h-11 md:h-10" : "h-11 md:h-9",
+    size === "md" ? "h-11 min-w-11 justify-center md:h-10" : "h-11 min-w-11 justify-center md:h-9",
     active ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
   );
 
@@ -75,7 +75,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, s
             onClick={() => onChange(option.value)}
             className={cn(
               "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-3 font-medium transition-[background-color,color,transform] duration-150 ease-out outline-none active:scale-[0.98] focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-              size === "md" ? "h-10 text-sm" : "h-8 text-xs",
+              size === "md" ? "h-11 text-sm md:h-10" : "h-11 text-xs md:h-8",
               index > 0 && "border-l",
               active ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
