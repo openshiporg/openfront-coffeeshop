@@ -29,11 +29,11 @@ export const MenuItem = list({
     store: requiredStoreRelationship("StoreSetting.menuItems"),
     description: document({ formatting: true, links: true }),
     shortDescription: text({ ui: { displayMode: "textarea" } }),
-    price: integer({ validation: { isRequired: true, min: 0 }, access: { update: () => false }, label: "Price (cents)", ui: { description: "In cents: 495 = $4.95. Platform Menu takes dollars." } }),
+    price: integer({ validation: { isRequired: true, min: 0 }, access: { update: () => false }, label: "Price (cents)", ui: { description: "Whole cents: 495 is $4.95. The Menu screen takes dollars." } }),
     available: checkbox({ defaultValue: true, access: { update: () => false } }),
     featured: checkbox({ defaultValue: false, access: { update: () => false } }),
     popular: checkbox({ defaultValue: false, access: { update: () => false } }),
-    imageUrl: text({ ui: { description: "Legacy storefront image URL or local asset path" }, db: { isNullable: true } }),
+    imageUrl: text({ ui: { description: "Web address of the photo shown on the storefront, used when no photo is uploaded" }, db: { isNullable: true } }),
     primaryImageUrl: virtual({
       field: graphql.field({
         type: graphql.String,

@@ -44,7 +44,7 @@ export async function redeemDrinkCreditInTx(tx: Tx, input: { session: Session; s
   const spent = await tx.loyaltyAccount.updateMany({ where: { id: account.id, drinkCredits: { gte: 1 } }, data: { drinkCredits: { decrement: 1 } } });
   if (spent.count !== 1) throw cafeCustomerError("You don't have a free drink to use yet");
   await tx.loyaltyEvent.create({
-    data: { accountId: account.id, orderId: input.orderId, type: "redeemed", pointsDelta: 0, drinkCreditsDelta: -1, note: `Free drink (${input.discount} cents) on order ${input.orderNumber}` },
+    data: { accountId: account.id, orderId: input.orderId, type: "redeemed", pointsDelta: 0, drinkCreditsDelta: -1, note: `Free drink ($${(input.discount / 100).toFixed(2)} off) on order ${input.orderNumber}` },
   });
   return account.id;
 }
