@@ -13,6 +13,18 @@ function clock(slot: Date, timeZone: string | null | undefined) {
   }
 }
 
+/** "Eastern Time", for "Times in Eastern Time": never the raw "America/New_York". Empty when the store has no zone. */
+function zoneName(timeZone: string | null | undefined) {
+  if (!timeZone) return "";
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((part) => part.type === "timeZoneName")?.value;
+    if (name && !/^(GMT|UTC)/.test(name)) return name;
+  } catch {
+    return "";
+  }
+  return `${(timeZone.split("/").pop() || timeZone).replace(/_/g, " ")} time`;
+}
+
 /**
  * "Pickup time · Today 7:50 PM" row that opens a popover of the slots, grouped by day.
  * The popover is portalled into the row's own container so it keeps the storefront's tokens and type.
@@ -96,6 +108,7 @@ export function PickupTimePicker({
             }}
           >
             <div role="listbox" aria-label="Pickup time" className="sf-pickpick-list">
+              {zoneName(timeZone) ? <p className="sf-pickpick-zone">Times in {zoneName(timeZone)}</p> : null}
               {groups.map((group) => (
                 <div key={group.key} role="group" aria-label={group.label} className="sf-pickpick-group">
                   <p className="sf-pickpick-day" aria-hidden="true">{group.label}</p>
