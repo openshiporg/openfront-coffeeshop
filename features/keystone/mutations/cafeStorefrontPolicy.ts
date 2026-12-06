@@ -87,17 +87,33 @@ function legacyImagePath(imagePath?: string | null) {
   return imagePath.startsWith("/") ? `/images${imagePath}` : `/images/${imagePath}`;
 }
 
+export const CAFE_IMAGE_ROUTE = "/api/menu-image";
+
+/** "<image id>.<extension>" from the menu photo route, or null when it is not a well-formed uploaded image name. */
+export function parseCafeImageFile(file?: string | null) {
+  const match = /^([A-Za-z0-9_-]{1,128})\.([a-z]{3,4})$/.exec(file || "");
+  if (!match || !IMAGE_EXTENSIONS.includes(match[2] as ImageExtension)) return null;
+  return { id: match[1], extension: match[2] as ImageExtension };
+}
+
+/** Short-lived storage link for one uploaded menu photo; only the menu photo route reads it, server side. */
+export async function cafeImageStorageUrl(context: unknown, image: { id: string; extension: ImageExtension }) {
+  try {
+    return await (context as ImagesContext).images("my_images").getUrl(image.id, image.extension);
+  } catch {
+    return null;
+  }
+}
+
 /** Resolve a menu image or order snapshot reference to a displayable URL; missing or unreadable images fall back to null. */
 export async function resolveCafeImageUrl(context: unknown, reference?: string | null) {
   if (!reference) return null;
   if (!reference.startsWith(IMAGE_REFERENCE_PREFIX)) return legacyImagePath(reference);
   const [id, extension] = reference.slice(IMAGE_REFERENCE_PREFIX.length).split(".");
   if (!id || !IMAGE_EXTENSIONS.includes(extension as ImageExtension)) return null;
-  try {
-    return await (context as ImagesContext).images("my_images").getUrl(id, extension as ImageExtension);
-  } catch {
-    return null;
-  }
+  // A stable same-origin path, not the storage link: storage links are re-signed on every read and expire,
+  // so browsers could never cache a photo and a saved cart lost its pictures after the link ran out.
+  return parseCafeImageFile(`${id}.${extension}`) ? `${CAFE_IMAGE_ROUTE}/${id}.${extension}` : null;
 }
 
 /** The primary image reference for a menu item: uploaded image first, then the legacy path, then the legacy URL. */

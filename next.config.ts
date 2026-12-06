@@ -24,6 +24,7 @@ const nextConfig: NextConfig = {
     return [{ source: '/api/payment-providers/:providerId/webhook', destination: '/api/payment-webhooks/:providerId' }];
   },
   images: {
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {
         protocol: 'https',

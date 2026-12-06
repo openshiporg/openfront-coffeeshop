@@ -31,7 +31,8 @@ export function StorefrontMedia({
           className={`object-cover ${imageClassName}`}
           loading={eager ? "eager" : "lazy"}
           fetchPriority={eager ? "high" : "auto"}
-          unoptimized
+          // Photos on this site (uploads and bundled files) are resized for the screen; any other address is shown as is.
+          unoptimized={!source.startsWith("/")}
         />
       </div>
     );
