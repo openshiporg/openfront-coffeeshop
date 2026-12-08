@@ -16,6 +16,8 @@ Openfront Coffee Shop is a self-hostable cafe ordering and operations applicatio
 |---|---|
 | **Storefront** | [coffee-shop.openship.org](https://coffee-shop.openship.org) |
 | **Dashboard** | [coffee-shop.openship.org/dashboard](https://coffee-shop.openship.org/dashboard) |
+| **User** | `coffee-shop@openship.org` |
+| **Password** | `VTK2QqMGWTNwoiD30gkzWKcl` |
 
 [Learn more →](https://openship.org/products/openfront-coffee-shop)
 
