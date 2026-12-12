@@ -3,19 +3,25 @@ import { config } from "@keystone-6/core";
 import "dotenv/config";
 import { models } from "./models";
 import { revocableStatelessSessions } from "./revocableSession";
+import { withMcpBearerSessions } from "./mcp-oauth/session";
 import { extendGraphqlSchema } from "./mutations";
 import { sendPasswordResetEmail } from "./lib/mail";
 import { s3ForcePathStyle } from "./lib/s3-storage";
 import { pooledDatabaseUrl } from './database-url';
 import { throwKeystonePrismaErrors } from './lib/keystonePrismaErrors';
 
-// As in E-commerce: no built-in database or session secret in any environment.
+// No built-in database or session secret in any environment. SESSION_SECRET also signs MCP tokens and consent tickets.
 const databaseURL = process.env.DATABASE_URL;
 if (!databaseURL) {
   throw new Error("DATABASE_URL is required");
 }
-const sessionSecret = process.env.SESSION_SECRET;
-if (!sessionSecret || sessionSecret.length < 32) {
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required`);
+  return value;
+}
+const sessionSecret = requiredEnv("SESSION_SECRET");
+if (sessionSecret.length < 32) {
   throw new Error("SESSION_SECRET must be at least 32 characters long");
 }
 
@@ -132,7 +138,8 @@ export default withAuth(
     ui: {
       isAccessAllowed: ({ session }) => session?.data.role?.canAccessDashboard ?? false,
     },
-    session: revocableStatelessSessions(sessionConfig),
+    // An MCP OAuth bearer token becomes the session of the person who approved it; cookies go to the wrapped strategy.
+    session: withMcpBearerSessions(revocableStatelessSessions(sessionConfig)),
     graphql: {
       extendGraphqlSchema,
     },

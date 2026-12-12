@@ -33,6 +33,8 @@ import { StockMovement } from './StockMovement';
 import { LoyaltyAccount } from './LoyaltyAccount';
 import { LoyaltyEvent } from './LoyaltyEvent';
 import { GiftCard } from './GiftCard';
+import { OAuthApp } from './OAuthApp';
+import { OAuthToken } from './OAuthToken';
 
 import type { ListConfig, BaseListTypeInfo } from "@keystone-6/core/types";
 
@@ -69,6 +71,8 @@ export const models = hiddenWithoutReadAccess({
   LoyaltyAccount,
   LoyaltyEvent,
   GiftCard,
+  OAuthApp,
+  OAuthToken,
   CoffeeCommandReceipt,
   WasteLog,
   CateringOrder,

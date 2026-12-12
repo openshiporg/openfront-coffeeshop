@@ -1,6 +1,7 @@
 import { keystoneContext } from '../../features/keystone/context'
 import { createYoga } from "graphql-yoga";
 import { maskCoffeeError } from "../../features/keystone/lib/graphqlErrorMask";
+import { useMcpScopeGuard } from "../../features/keystone/mcp-oauth/guard";
 // @ts-ignore
 import processRequest from "graphql-upload/processRequest.js";
 import { type NextApiRequest, type NextApiResponse } from 'next'
@@ -26,5 +27,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     },
     multipart: false,
     maskedErrors: { maskError: maskCoffeeError },
+    plugins: [useMcpScopeGuard()],
   })(req, res);
 }
