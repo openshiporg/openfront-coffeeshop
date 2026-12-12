@@ -1,4 +1,4 @@
-![openfront-coffee-shop](.github/logo.svg)
+![openfront-coffee-shop](https://github.com/user-attachments/assets/bbd6cc62-5352-41f6-92ee-64ff116531c0)
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fopenshiporg%2Fopenfront-coffeeshop&env=DATABASE_URL%2CSESSION_SECRET)
 
