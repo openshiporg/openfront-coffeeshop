@@ -55,6 +55,7 @@ interface CreateCafePickupOrderArgs {
   customerPhone?: string | null;
   pickupName?: string | null;
   requestedPickupMinutes?: number | null;
+  requestedPickupAt?: string | null;
   specialInstructions?: string | null;
   paymentMethod?: string | null;
   orderSource?: string | null;
@@ -307,19 +308,34 @@ async function createOrderTransaction({
     };
   });
 
+  // Validate only new work: an already-confirmed replay must survive the passage of time.
+  const exact = args.requestedPickupAt == null ? null : new Date(args.requestedPickupAt);
+  const requireCurrentSlot = (minimum: number) => {
+    if (!exact) return;
+    // Match the existing whole-minute grid, without rebuilding the selected instant from a delay.
+    const remaining = Math.ceil((exact.getTime() - Date.now()) / 60_000);
+    if (args.requestedPickupMinutes != null || !Number.isFinite(exact.getTime()) ||
+        exact.toISOString() !== args.requestedPickupAt || exact.getTime() % 60_000 !== 0 ||
+        remaining < minimum || remaining > COFFEE_PICKUP_SCHEDULE_MAX_MINUTES) {
+      throw cafeCustomerError("The selected pickup time is no longer available. Choose a new pickup time.");
+    }
+  };
+  let minimumLead = 5;
   let leadMinutes = Math.max(5, Number(args.requestedPickupMinutes || settings.pickupLeadTimeMinutes || 12));
-  if (!isStaff) {
+  if (!isStaff || exact) {
     // Same earliest-pickup rule as quoteCafeOrder; a request may be later, never earlier.
     const earliest = cafeEarliestPickupMinutes(Number(settings.pickupLeadTimeMinutes) || 12, normalizedItems.map((item) => item.menuItem.prepTimeMinutes));
     const firstOpen = coffeeFirstPickupMinutes(settings, earliest, normalizedItems.map((item) => item.menuItem.serviceWindows));
     if (firstOpen == null) throw cafeCustomerError("Pickup isn't available in the next two days");
+    minimumLead = earliest;
+    requireCurrentSlot(minimumLead);
     leadMinutes = args.requestedPickupMinutes ?? firstOpen;
     if (leadMinutes < earliest) throw cafeCustomerError("The requested pickup time is earlier than the cafe can prepare this order. Review the pickup estimate and submit again.");
   }
   // A chosen pickup slot sits on a minute boundary; the minutes-from-now request would otherwise land seconds past it and show 7:01 for a 7:00 slot.
   const rawPromisedAt = Date.now() + leadMinutes * 60_000;
-  const promisedAt = new Date(!isStaff && args.requestedPickupMinutes != null ? Math.floor(rawPromisedAt / 60_000) * 60_000 : rawPromisedAt);
-  if (!isStaff) {
+  const promisedAt = exact ?? new Date(!isStaff && args.requestedPickupMinutes != null ? Math.floor(rawPromisedAt / 60_000) * 60_000 : rawPromisedAt);
+  if (!isStaff || exact) {
     // A closed cafe takes requests for a pickup inside its hours (order ahead); the pickup time itself must be open.
     for (const item of normalizedItems) assertCoffeeOrderingAvailable(settings, promisedAt, item.menuItem.serviceWindows);
   }
@@ -392,6 +408,7 @@ async function createOrderTransaction({
   const externalCardReference = paymentMethod === "manual_card" ? (args.externalCardReference?.trim() || "") : "";
   const now = new Date();
   const orderNumber = generateOrderNumber(settings.timezone);
+  requireCurrentSlot(minimumLead); // capacity and inventory waits can cross the lead boundary
   const order = await tx.cafeOrder.create({
     data: {
       orderNumber,
@@ -621,6 +638,7 @@ export default async function createCafePickupOrder(
   if (!isStaff && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(args.customerEmail))) throw new Error("A valid email is required for online pickup requests");
   if ((args.customerPhone?.trim().length || 0) > 50) throw new Error("Customer phone cannot exceed 50 characters");
   if ((args.specialInstructions?.trim().length || 0) > 2000) throw new Error("Order instructions cannot exceed 2000 characters");
+  if (args.requestedPickupAt != null && (orderSource !== "online" || fulfillmentType !== "pickup")) throw cafeCustomerError("Choose an online pickup time");
   if (args.requestedPickupMinutes != null && (!Number.isSafeInteger(args.requestedPickupMinutes) || args.requestedPickupMinutes < 5 || args.requestedPickupMinutes > COFFEE_PICKUP_SCHEDULE_MAX_MINUTES)) {
     throw cafeCustomerError("Choose a pickup time within the next two days");
   }
@@ -637,6 +655,7 @@ export default async function createCafePickupOrder(
     customerPhone: normalizePhone(args.customerPhone),
     pickupName: args.pickupName?.trim() || args.customerName.trim(),
     requestedPickupMinutes: args.requestedPickupMinutes ?? null,
+    ...(args.requestedPickupAt != null ? { requestedPickupAt: args.requestedPickupAt } : {}),
     specialInstructions: args.specialInstructions?.trim() || "",
     paymentMethod,
     orderSource,

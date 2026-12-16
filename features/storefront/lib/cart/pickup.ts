@@ -1,5 +1,5 @@
 // The pickup time chosen ahead of checkout (home pickup bar, checkout picker), kept for this tab.
-// `null` means "the earliest pickup". A stored time that has passed or is no longer offered is ignored.
+// `null` means "the earliest pickup". Checkout retains elapsed choices for explicit reselection.
 
 import * as React from "react";
 import { earliestPickup, pickupSlots } from "@/features/storefront/lib/hours";
@@ -18,10 +18,10 @@ function store(): Storage | null {
   }
 }
 
-export function loadPickupChoice(): number | null {
+export function loadPickupChoice(includeElapsed = false): number | null {
   const raw = store()?.getItem(PICKUP_STORAGE_KEY);
   const value = raw ? Number(raw) : NaN;
-  return Number.isFinite(value) && value > Date.now() ? value : null;
+  return Number.isFinite(value) && (includeElapsed || value > Date.now()) ? value : null;
 }
 
 export function savePickupChoice(value: number | null) {
@@ -40,7 +40,7 @@ export function savePickupChoice(value: number | null) {
 export function usePickupChoice() {
   const [choice, setChoice] = React.useState<number | null>(null);
   React.useEffect(() => {
-    const sync = () => setChoice(loadPickupChoice());
+    const sync = () => setChoice(loadPickupChoice(true));
     sync();
     window.addEventListener(PICKUP_EVENT, sync);
     return () => window.removeEventListener(PICKUP_EVENT, sync);
@@ -60,7 +60,8 @@ export function usePickupSlots(hours: Hours) {
     const update = () => {
       const prepTimes = loadCartLines().map((line) => line.prepTimeMinutes ?? null);
       const now = new Date();
-      const earliest = earliestPickup(hours, now, prepTimes);
+      const first = earliestPickup(hours, now, prepTimes);
+      const earliest = first && new Date(Math.floor(first.getTime() / 60_000) * 60_000);
       setState({ ready: true, slots: earliest ? pickupSlots(hours.weeklyHours, hours.timezone, earliest, PICKUP_STEP_MINUTES, now) : [] });
     };
     update();
@@ -74,10 +75,7 @@ export function usePickupSlots(hours: Hours) {
     };
   }, [hours]);
 
-  const chosen = choice != null ? state.slots.find((slot, index) => index > 0 && slot.getTime() === choice) ?? null : null;
-  const choose = React.useCallback(
-    (time: number) => setChoice(state.slots[0]?.getTime() === time ? null : time),
-    [setChoice, state.slots],
-  );
-  return { ready: state.ready, slots: state.slots, earliest: state.slots[0] ?? null, chosen, choose };
+  const chosen = state.slots.find(slot => slot.getTime() === choice) ?? null;
+  return { ready: state.ready, slots: state.slots, earliest: state.slots[0] ?? null, chosen,
+    choose: setChoice, requireChoice: choice != null && !chosen };
 }

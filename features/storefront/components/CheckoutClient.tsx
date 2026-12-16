@@ -39,6 +39,26 @@ function quoteItems(lines: CartLine[]) {
   return lines.map((line) => ({ menuItemId: line.menuItemId, quantity: line.quantity, modifierIds: line.modifierIds, specialInstructions: line.notes || undefined }));
 }
 
+// A retry reuses the stored body, not the current cart choice or a fresh quote.
+function savedPickupTiming(request: PickupOrderRequest, timeZone?: string | null) {
+  if (request.requestedPickupAt != null) {
+    const at = new Date(request.requestedPickupAt);
+    if (!Number.isFinite(at.getTime())) return "Requested pickup time unavailable";
+    try {
+      if (!timeZone) return "Requested pickup: " + at.toISOString();
+      const stamp = new Intl.DateTimeFormat("en-US", {
+        timeZone, month: "short", day: "numeric", year: "numeric",
+        hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
+      }).format(at);
+      return "Requested pickup: " + stamp;
+    } catch {
+      return "Requested pickup: " + at.toISOString();
+    }
+  }
+  if (request.requestedPickupMinutes != null) return "Requested pickup delay: " + request.requestedPickupMinutes + " min";
+  return "Requested pickup: ASAP";
+}
+
 type StoreHours = { weeklyHours: unknown; timezone: string };
 const TIP_PERCENTS = [0, 15, 18, 20];
 
@@ -64,10 +84,6 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
   const [quotedAt, setQuotedAt] = React.useState(0);
   // Starts from the time chosen on the menu's pickup bar, if any; a change here is kept for the tab too.
   const [pickupChoice, setPickupChoiceState] = React.useState<number | null>(null);
-  const setPickupChoice = React.useCallback((time: number) => {
-    setPickupChoiceState(time);
-    savePickupChoice(time);
-  }, []);
   const [quoteError, setQuoteError] = React.useState<string | null>(null);
   const [quoteRetry, setQuoteRetry] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
@@ -77,7 +93,7 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
 
   React.useEffect(() => {
     setLines(loadCartLines());
-    setPickupChoiceState(loadPickupChoice());
+    setPickupChoiceState(loadPickupChoice(true));
     const storage = sessionStore();
     const saved = storage ? loadCheckoutAttempt(storage) : null;
     if (saved) {
@@ -151,14 +167,34 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
   const currency = quote?.currencyCode || "USD";
   const pickupMinutes = quote?.estimatedPickupMinutes ?? null;
   // The quote gives the earliest pickup (the next opening when the cafe is closed); later windows are optional.
+  const [clock, setClock] = React.useState(0);
+  React.useEffect(() => {
+    const refresh = () => setClock(Date.now());
+    refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, []);
+  const minute = Math.floor(Math.max(clock, quotedAt) / 60_000);
+  const elapsedEstimate = Boolean(quote && quotedAt && quotedAt + quote.estimatedPickupMinutes * 60_000 <= clock);
+  React.useEffect(() => {
+    if (elapsedEstimate && !frozen && !quotePending) setQuoteRetry(value => value + 1);
+  }, [elapsedEstimate, frozen, quotePending]);
   const slots = React.useMemo(() => {
     if (!quote || !quotedAt) return [];
-    // Whole minute, rounded down like the order does, so this is the minute the receipt shows.
     const earliest = new Date(Math.floor((quotedAt + quote.estimatedPickupMinutes * 60_000) / 60_000) * 60_000);
-    return hours ? pickupSlots(hours.weeklyHours, hours.timezone, earliest, PICKUP_STEP_MINUTES) : [earliest];
-  }, [quote, quotedAt, hours]);
-  const chosenSlot = slots.find((slot) => slot.getTime() === pickupChoice) || slots[0] || null;
-  const scheduled = Boolean(chosenSlot && (chosenSlot !== slots[0] || (pickupMinutes ?? 0) > 60));
+    if (!hours) return [earliest];
+    return pickupSlots(hours.weeklyHours, hours.timezone, earliest, PICKUP_STEP_MINUTES, new Date(minute * 60_000))
+      .filter((slot, i) => i === 0 || slot.getTime() > minute * 60_000);
+  }, [quote, quotedAt, hours, minute]);
+  const setPickupChoice = (choice: number | null) => {
+    setError(null);
+    setPickupChoiceState(choice);
+    savePickupChoice(choice);
+  };
+  const chosenSlot = pickupChoice == null ? null : slots.find(slot => slot.getTime() === pickupChoice) ?? null;
+  const needsChoice = pickupChoice != null && (!chosenSlot || pickupChoice <= minute * 60_000);
+  const scheduled = chosenSlot != null;
 
   function updateQuantity(cartId: string, quantity: number) {
     if (frozen) return;
@@ -245,17 +281,19 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (frozen || !lines.length || !quote || quotePending) return;
+    if (pickupChoice != null && (!chosenSlot || pickupChoice <= Date.now())) {
+      setError("Choose a new pickup time.");
+      setQuoteRetry(value => value + 1);
+      return;
+    }
     const storage = sessionStore();
     const request: PickupOrderRequest = {
       customerName: customerName.trim(),
       customerEmail: customerEmail.trim(),
       customerPhone: customerPhone.trim() || undefined,
       pickupName: customerName.trim(),
-      // A later slot is sent as minutes from now to it. The first slot ("as soon as possible", or the opening time when
-      // closed) is left to the server, which works it out from the submit time, never from when the quote arrived.
-      requestedPickupMinutes: chosenSlot && chosenSlot !== slots[0]
-        ? Math.max(quote.estimatedPickupMinutes, Math.ceil((chosenSlot.getTime() - Date.now()) / 60_000))
-        : undefined,
+      // Only an explicit selection carries an instant. ASAP stays server-calculated.
+      requestedPickupAt: pickupChoice == null ? undefined : new Date(pickupChoice).toISOString(),
       specialInstructions: notes.trim() || undefined,
       paymentMethod: "manual",
       ...(quote.tip > 0 ? { tipCents: quote.tip } : {}),
@@ -306,6 +344,8 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
         ? "Checking…"
         : chosenSlot && scheduled
           ? formatPickupTime(chosenSlot, hours?.timezone)
+          : pickupMinutes && pickupMinutes > 60 && slots[0]
+            ? "ASAP · estimated " + formatPickupTime(slots[0], hours?.timezone)
           : pickupMinutes
             ? `Ready in about ${pickupMinutes} min`
             : "Not available yet";
@@ -427,7 +467,7 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
           <h2 id="pickup-details-title" className="sf-display sf-panel-title">Pickup</h2>
           <p className="sf-pickup-time" role="status" aria-live="polite">
             <span className={`sf-dot ${!lines.length || !cartLoaded ? "" : quotePending ? "sf-dot-active" : quote ? "sf-dot-open" : "sf-dot-closed"}`} aria-hidden="true" />
-            {pickupText}
+            {attempt ? savedPickupTiming(attempt.request, hours?.timezone) : needsChoice && quote && !quotePending ? "Choose a new pickup time." : pickupText}
           </p>
 
           {attempt ? (
@@ -470,8 +510,8 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
                 <span>Phone <span className="sf-optional">optional</span></span>
                 <input id="checkout-phone" name="phone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} type="tel" inputMode="tel" autoComplete="tel" maxLength={50} className="sf-field" />
               </label>
-              {slots.length > 1 ? (
-                <PickupTimePicker slots={slots} value={chosenSlot} onChange={setPickupChoice} timeZone={hours?.timezone} disabled={frozen} />
+              {!attempt && slots.length > 0 ? (
+                <PickupTimePicker requireChoice={needsChoice} slots={slots} value={chosenSlot} onChange={setPickupChoice} timeZone={hours?.timezone} disabled={frozen} />
               ) : null}
               {quote?.membership ? (
                 <div className="sf-form-label">
@@ -532,7 +572,7 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
             {!attempt ? (
               <button
                 type="submit"
-                disabled={!lines.length || !quote || quotePending || pending}
+                disabled={!lines.length || !quote || quotePending || pending || needsChoice}
                 className="sf-btn sf-btn-primary sf-btn-lg sf-btn-block"
               >
                 {!cartLoaded ? "Loading…" : !lines.length ? "Add an item first" : pending ? "Sending…" : quotePending ? "Pricing…" : quote ? (

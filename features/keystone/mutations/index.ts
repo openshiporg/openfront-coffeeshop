@@ -96,6 +96,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
           customerPhone: String
           pickupName: String
           requestedPickupMinutes: Int
+          requestedPickupAt: String
           specialInstructions: String
           paymentMethod: String
           orderSource: String

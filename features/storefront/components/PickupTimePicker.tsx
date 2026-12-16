@@ -3,15 +3,8 @@
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Check, ChevronDown, Clock3 } from "lucide-react";
-import { groupPickupSlots } from "@/features/storefront/lib/hours";
+import { groupPickupSlots, pickupClock as clock } from "@/features/storefront/lib/hours";
 
-function clock(slot: Date, timeZone: string | null | undefined) {
-  try {
-    return new Intl.DateTimeFormat("en-US", { timeZone: timeZone || "UTC", hour: "numeric", minute: "2-digit" }).format(slot);
-  } catch {
-    return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(slot);
-  }
-}
 
 /** "Eastern Time", for "Times in Eastern Time": never the raw "America/New_York". Empty when the store has no zone. */
 function zoneName(timeZone: string | null | undefined) {
@@ -34,14 +27,16 @@ export function PickupTimePicker({
   value,
   onChange,
   timeZone,
+  requireChoice = false,
   disabled = false,
   variant = "row",
   align = "start",
 }: {
   slots: Date[];
   value: Date | null;
-  onChange: (time: number) => void;
+  onChange: (time: number | null) => void;
   timeZone: string | null | undefined;
+  requireChoice?: boolean;
   disabled?: boolean;
   /** "row": checkout's "Pickup time · Today 7:50 PM" field. "inline": the home pickup bar's "Pickup today 7:50 PM ⌄". */
   variant?: "row" | "inline";
@@ -51,14 +46,21 @@ export function PickupTimePicker({
   const [container, setContainer] = React.useState<HTMLElement | null>(null);
   // Keep the list clear of the fixed phone tab bar.
   const [bottomInset, setBottomInset] = React.useState(12);
-  const groups = React.useMemo(() => groupPickupSlots(slots, timeZone), [slots, timeZone]);
+  const [minute, setMinute] = React.useState(() => Math.floor(Date.now() / 60_000));
+  React.useEffect(() => {
+    const refresh = () => setMinute(Math.floor(Date.now() / 60_000));
+    const timer = window.setInterval(refresh, 15_000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, []);
+  const groups = React.useMemo(() => groupPickupSlots(slots, timeZone, new Date(minute * 60_000)), [slots, timeZone, minute]);
   const selectedRef = React.useRef<HTMLButtonElement | null>(null);
-  const chosen = value || slots[0] || null;
+  const chosen = requireChoice ? null : value;
   const chosenGroup = chosen ? groups.find((group) => group.slots.some((slot) => slot.getTime() === chosen.getTime())) : null;
-  const label = chosen ? `${chosenGroup?.label ?? ""} ${clock(chosen, timeZone)}`.trim() : "Choose a time";
+  const label = chosen ? `${chosenGroup?.label ?? ""} ${clock(chosen, timeZone)}`.trim() : requireChoice ? "Choose a time" : "ASAP";
   const earliest = slots[0]?.getTime();
   const inlineDay = chosenGroup && /^(Today|Tomorrow)$/.test(chosenGroup.label) ? chosenGroup.label.toLowerCase() : chosenGroup?.label;
-  const inlineLabel = chosen ? `${inlineDay ?? ""} ${clock(chosen, timeZone)}`.trim() : null;
+  const inlineLabel = chosen ? `${inlineDay ?? ""} ${clock(chosen, timeZone)}`.trim() : slots.length ? label : null;
 
   return (
     <div ref={(node) => setContainer((node?.closest(".sf-root") as HTMLElement | null) ?? node)} className="sf-pickpick">
@@ -70,6 +72,7 @@ export function PickupTimePicker({
             const visible = bar && getComputedStyle(bar).display !== "none" ? bar.getBoundingClientRect().height : 0;
             setBottomInset(Math.round(visible) + 12);
           }
+          setMinute(Math.floor(Date.now() / 60_000));
           setOpen(next);
         }}
       >
@@ -109,6 +112,16 @@ export function PickupTimePicker({
           >
             <div role="listbox" aria-label="Pickup time" className="sf-pickpick-list">
               {zoneName(timeZone) ? <p className="sf-pickpick-zone">Times in {zoneName(timeZone)}</p> : null}
+              <button
+                type="button"
+                role="option"
+                className="sf-pickpick-slot"
+                ref={!requireChoice && !chosen ? selectedRef : undefined}
+                aria-selected={!requireChoice && !chosen}
+                onClick={() => { onChange(null); setOpen(false); }}
+              >
+                ASAP
+              </button>
               {groups.map((group) => (
                 <div key={group.key} role="group" aria-label={group.label} className="sf-pickpick-group">
                   <p className="sf-pickpick-day" aria-hidden="true">{group.label}</p>

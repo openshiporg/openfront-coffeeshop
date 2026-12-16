@@ -3,19 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
-import { earliestPickup, isOpenAt, pickupDayLabel } from "@/features/storefront/lib/hours";
+import { pickupClock as clock, earliestPickup, isOpenAt, pickupDayLabel } from "@/features/storefront/lib/hours";
 import { useCartLines } from "./StorefrontCartLink";
 import { usePickupChoice } from "@/features/storefront/lib/cart/pickup";
 
 type Hours = { weeklyHours: unknown; timezone: string; pickupLeadTimeMinutes: number | null };
-
-function clock(at: Date, timeZone: string) {
-  try {
-    return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(at);
-  } catch {
-    return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(at);
-  }
-}
 
 /** "Now" while the café is open; otherwise the first pickup after it opens. The time itself is chosen at checkout. */
 export function pickupNowLabel(hours: Hours, now = new Date(), compact = false, prepTimes: Array<number | null | undefined> = []) {

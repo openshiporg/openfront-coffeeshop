@@ -25,7 +25,7 @@ export function PickupBar({
   storeName: string;
   status: { kind: "open" | "closed" | "unknown"; label: string };
 }) {
-  const { ready, slots, chosen, choose } = usePickupSlots(hours);
+  const { ready, slots, chosen, choose, requireChoice } = usePickupSlots(hours);
 
   return (
     <div className="sf-pickbar">
@@ -55,6 +55,7 @@ export function PickupBar({
             align="end"
             slots={slots}
             value={chosen}
+            requireChoice={requireChoice}
             onChange={choose}
             timeZone={hours.timezone}
           />

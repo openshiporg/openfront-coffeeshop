@@ -15,6 +15,7 @@ export type PickupOrderRequest = {
   customerPhone?: string;
   pickupName?: string;
   requestedPickupMinutes?: number;
+  requestedPickupAt?: string;
   specialInstructions?: string;
   paymentMethod?: string;
   tipCents?: number;
@@ -110,6 +111,7 @@ const CREATE_PICKUP_ORDER_MUTATION = `
     $customerPhone: String
     $pickupName: String
     $requestedPickupMinutes: Int
+    $requestedPickupAt: String
     $specialInstructions: String
     $paymentMethod: String
     $tipCents: Int
@@ -126,6 +128,7 @@ const CREATE_PICKUP_ORDER_MUTATION = `
       customerPhone: $customerPhone
       pickupName: $pickupName
       requestedPickupMinutes: $requestedPickupMinutes
+      requestedPickupAt: $requestedPickupAt
       specialInstructions: $specialInstructions
       paymentMethod: $paymentMethod
       tipCents: $tipCents

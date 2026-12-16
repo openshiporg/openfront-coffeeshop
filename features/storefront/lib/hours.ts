@@ -174,6 +174,29 @@ export function groupPickupSlots(slots: Date[], timeZone: string | null | undefi
   return groups;
 }
 
+// Keep the two occurrences of a repeated wall minute distinguishable, even if one has expired.
+export function pickupClock(at: Date, timeZone: string | null | undefined) {
+  const zone = safeZone(timeZone);
+  const clock = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" });
+  const text = clock.format(at);
+  const offset = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" });
+  const offsetName = (date: Date) => offset.formatToParts(date).find(part => part.type === "timeZoneName")?.value;
+  const current = offsetName(at);
+  for (const hours of [-12, 12]) {
+    const other = new Date(at.getTime() + hours * 3600_000);
+    if (current === offsetName(other)) continue;
+    const wall = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const stamp = (date: Date) => {
+      const parts = wall.formatToParts(date);
+      const read = (type: string) => Number(parts.find(p => p.type === type)?.value);
+      return Date.UTC(read("year"), read("month") - 1, read("day"), read("hour"), read("minute"));
+    };
+    const peer = new Date(other.getTime() + stamp(at) - stamp(other));
+    if (peer.getTime() !== at.getTime() && stamp(peer) === stamp(at)) return text + " " + current;
+  }
+  return text;
+}
+
 /** "5:12 PM", "Tomorrow 8:15 AM" or "Sat 8:15 AM", in the store's time zone. */
 export function formatPickupTime(at: Date, timeZone: string | null | undefined, now = new Date()) {
   let zone = "UTC";
@@ -185,7 +208,7 @@ export function formatPickupTime(at: Date, timeZone: string | null | undefined, 
   } catch {
     // Invalid saved zone: stay on UTC, as storeClock does.
   }
-  const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(at);
+  const time = pickupClock(at, zone);
   const day = storeDayKey(at, zone);
   if (day === storeDayKey(now, zone)) return time;
   if (day === storeDayKey(now, zone, 1)) return `Tomorrow ${time}`;
