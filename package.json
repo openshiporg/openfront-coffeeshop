@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit --pretty false",
-    "test": "tsx --test $(find features app -name '*.test.ts')",
+    "test": "node --test tests/coffee-exact-pickup.test.cjs && tsx --test $(find features app -name '*.test.ts')",
     "migrate:gen": "keystone build --no-ui && tsx features/keystone/view-order/generate-view-order.ts && prisma migrate dev",
     "migrate": "prisma migrate deploy"
   },
