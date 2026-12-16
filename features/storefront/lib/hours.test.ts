@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cafeEarliestPickupMinutes, coffeeFirstPickupMinutes } from "../../lib/pickup-quote";
-import { earliestPickup, formatClock, formatPickupTime, groupPickupSlots, hoursRows, isOpenAt, openState, pickupSlots } from "./hours";
+import { earliestPickup, formatClock, formatPickupTime, groupPickupSlots, hoursRows, isOpenAt, openState, pickupDayLabel, pickupSlots } from "./hours";
 
 const week = [
   { day: "Sunday", open: "08:00", close: "15:00" },
@@ -121,3 +121,32 @@ test("agrees with the quote at every quarter hour across a week, including the D
     assert.equal(earliestPickup(demoStore, now)?.getTime(), serverQuote(now).getTime(), now.toISOString());
   }
 });
+
+// Tomorrow follows the store's calendar, not a fixed 24-hour interval.
+const calendarZone = "America/New_York";
+const calendarWeek = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+  .map((day) => ({ day, open: "08:00", close: "10:00" }));
+const quarterHour = 15 * 60_000;
+
+for (const [boundary, instant, nextOpening] of [
+  ["fall back", "2026-11-01T04:15:00Z", "2026-11-02T13:00:00Z"],
+  ["spring forward", "2026-03-08T04:30:00Z", "2026-03-08T12:00:00Z"],
+  ["year rollover", "2026-12-31T17:00:00Z", "2027-01-01T13:00:00Z"],
+] as const) {
+  const now = new Date(instant);
+  const opening = new Date(nextOpening);
+
+  test(boundary + ": pickup labels use tomorrow in New York", () => {
+    assert.equal(pickupDayLabel(opening, calendarZone, now), "Tomorrow");
+    assert.deepEqual(groupPickupSlots([opening], calendarZone, now).map((group) => group.label), ["Tomorrow"]);
+    assert.match(formatPickupTime(opening, calendarZone, now), /^Tomorrow /);
+  });
+
+  test(boundary + ": pickupSlots includes tomorrow and excludes the day after", () => {
+    const earliest = new Date(now.getTime() + quarterHour);
+    const slots = pickupSlots(calendarWeek, calendarZone, earliest, 15, now);
+    // Exactly 08:00 through 09:45 local, with no starts from the following day.
+    const fromOpening = slots.map((slot) => slot.getTime()).filter((at) => at >= opening.getTime());
+    assert.deepEqual(fromOpening, Array.from({ length: 8 }, (_, i) => opening.getTime() + i * quarterHour));
+  });
+}

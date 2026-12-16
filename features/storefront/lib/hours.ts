@@ -115,7 +115,7 @@ export function pickupDayLabel(at: Date, timeZone: string | null | undefined, no
   const zone = safeZone(timeZone);
   const day = storeDayKey(at, zone);
   if (day === storeDayKey(now, zone)) return "Today";
-  if (day === storeDayKey(new Date(now.getTime() + 86_400_000), zone)) return "Tomorrow";
+  if (day === storeDayKey(now, zone, 1)) return "Tomorrow";
   return new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(at);
 }
 
@@ -124,7 +124,7 @@ export function pickupDayLabel(at: Date, timeZone: string | null | undefined, no
 export function pickupSlots(value: unknown, timeZone: string | null | undefined, earliest: Date, windowMinutes: number, now = new Date()) {
   const step = Math.max(5, windowMinutes) * 60_000;
   const zone = safeZone(timeZone);
-  const lastDay = storeDayKey(new Date(now.getTime() + 24 * 60 * 60_000), zone);
+  const lastDay = storeDayKey(now, zone, 1);
   const slots = [earliest];
   for (let at = Math.ceil((earliest.getTime() + 60_000) / step) * step; slots.length < 400 && at - now.getTime() <= 48 * 60 * 60_000; at += step) {
     const candidate = new Date(at);
@@ -146,15 +146,20 @@ function safeZone(timeZone: string | null | undefined) {
   return "UTC";
 }
 
-function storeDayKey(date: Date, zone: string) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+// Advance the store calendar date, even on days with 23 or 25 hours.
+function storeDayKey(date: Date, zone: string, offsetDays = 0) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone, year: "numeric", month: "numeric", day: "numeric",
+  }).formatToParts(date);
+  const part = (type: string) => Number(parts.find((entry) => entry.type === type)?.value);
+  return new Date(Date.UTC(part("year"), part("month") - 1, part("day") + offsetDays)).toISOString().slice(0, 10);
 }
 
 /** Pickup slots grouped by store day: "Today", "Tomorrow", or "Sat, Oct 24". */
 export function groupPickupSlots(slots: Date[], timeZone: string | null | undefined, now = new Date()) {
   const zone = safeZone(timeZone);
   const today = storeDayKey(now, zone);
-  const tomorrow = storeDayKey(new Date(now.getTime() + 24 * 60 * 60_000), zone);
+  const tomorrow = storeDayKey(now, zone, 1);
   const groups: Array<{ key: string; label: string; slots: Date[] }> = [];
   for (const slot of slots) {
     const key = storeDayKey(slot, zone);
@@ -181,8 +186,8 @@ export function formatPickupTime(at: Date, timeZone: string | null | undefined, 
     // Invalid saved zone: stay on UTC, as storeClock does.
   }
   const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(at);
-  const dayKey = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
-  if (dayKey(at) === dayKey(now)) return time;
-  if (dayKey(at) === dayKey(new Date(now.getTime() + 24 * 60 * 60_000))) return `Tomorrow ${time}`;
+  const day = storeDayKey(at, zone);
+  if (day === storeDayKey(now, zone)) return time;
+  if (day === storeDayKey(now, zone, 1)) return `Tomorrow ${time}`;
   return `${new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(at)} ${time}`;
 }
