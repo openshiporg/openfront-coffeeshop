@@ -53,7 +53,7 @@ function formatPickupInstant(value: string | null | undefined, storeTimeZone: st
   return `${day} · ${time}`;
 }
 
-/** "Sun, Nov 8 · 10:00 AM – 2:00 PM EST": one day, one zone abbreviation; the end gets its own date only when it falls on another store day. */
+/** "Sun, Nov 8 · 10:00 AM – 2:00 PM EST": show both zones across an offset change; the end gets its own date only when it falls on another store day. */
 export function formatStoreTimeRange(start?: string | null, end?: string | null, storeTimeZone?: string | null) {
   const from = start ? new Date(start) : null;
   const to = end ? new Date(end) : null;
@@ -63,8 +63,9 @@ export function formatStoreTimeRange(start?: string | null, end?: string | null,
   const time = (instant: Date) => new Intl.DateTimeFormat("en-US", { timeZone: zone.timeZone, hour: "numeric", minute: "2-digit" }).format(instant);
   const abbreviation = storeZoneAbbreviation(storeTimeZone, to && Number.isFinite(to.getTime()) ? to : from) || "UTC";
   if (!to || !Number.isFinite(to.getTime())) return `${day(from)} · ${time(from)} ${abbreviation}`;
+  const startZone = storeZoneAbbreviation(storeTimeZone, from) || "UTC";
   const sameDay = storeDayNumber(from, zone.timeZone) === storeDayNumber(to, zone.timeZone);
-  return `${day(from)} · ${time(from)} – ${sameDay ? "" : `${day(to)} · `}${time(to)} ${abbreviation}`;
+  return `${day(from)} · ${time(from)}${startZone === abbreviation ? "" : ` ${startZone}`} – ${sameDay ? "" : `${day(to)} · `}${time(to)} ${abbreviation}`;
 }
 
 export function formatPickupTime(value?: string | null, storeTimeZone?: string | null, now = new Date()) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatStaffPickupTime } from "../../../lib/date-time";
+import { formatStaffPickupTime, formatStoreTimeRange } from "../../../lib/date-time";
 import { formatPickupTime, storeZoneAbbreviation } from "./format";
 
 // Friday Oct 23, 6:48 PM in New York.
@@ -25,4 +25,18 @@ test("storeZoneAbbreviation gives the short zone or nothing", () => {
   assert.equal(storeZoneAbbreviation("America/New_York", now), "EDT");
   assert.equal(storeZoneAbbreviation("Not/AZone", now), "");
   assert.equal(storeZoneAbbreviation(null, now), "");
+});
+
+test("staff shifts distinguish both occurrences of the same clock time", () => {
+  assert.equal(formatStoreTimeRange("2026-11-01T05:30Z", "2026-11-01T06:30Z", "America/New_York"), "Sun, Nov 1 · 1:30 AM EDT – 1:30 AM EST");
+});
+
+test("overnight shifts name both dates and zones across spring forward", () => {
+  assert.equal(formatStoreTimeRange("2026-03-08T04:30Z", "2026-03-08T07:30Z", "America/New_York"), "Sat, Mar 7 · 11:30 PM EST – Sun, Mar 8 · 3:30 AM EDT");
+});
+
+test("ordinary shifts keep one zone and incomplete shifts keep their start", () => {
+  assert.equal(formatStoreTimeRange("2026-11-01T13:00Z", "2026-11-01T14:00Z", "America/New_York"), "Sun, Nov 1 · 8:00 AM – 9:00 AM EST");
+  assert.equal(formatStoreTimeRange("2026-11-01T05:30Z", null, "America/New_York"), "Sun, Nov 1 · 1:30 AM EDT");
+  assert.equal(formatStoreTimeRange("2026-11-01T05:30Z", "2026-11-01T06:30Z", "Invalid"), "Sun, Nov 1 · 5:30 AM – 6:30 AM UTC");
 });
