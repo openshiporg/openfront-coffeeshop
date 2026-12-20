@@ -85,11 +85,17 @@ export function MenuBoard({
   search: string;
   categoryId: string;
 }) {
-  const [items, setItems] = useState(initialItems);
-  const [cursor, setCursor] = useState(initialCursor);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState(false);
-  const filterKey = useRef(`${search}\u0000${categoryId}`);
+  // A new first page starts a new result set, even when revisiting the same filters.
+  const firstPage = () => ({
+    search, categoryId, initialItems, initialCursor,
+    items: initialItems, cursor: initialCursor, loading: false, loadError: false,
+  });
+  const [results, setResults] = useState(firstPage);
+  const changed = results.search !== search || results.categoryId !== categoryId ||
+    results.initialItems !== initialItems || results.initialCursor !== initialCursor;
+  const current = changed ? firstPage() : results;
+  if (changed) setResults(current);
+  const { items, cursor, loading, loadError } = current;
   const barRef = useRef<HTMLDivElement>(null);
   const catsRef = useRef<HTMLElement>(null);
 
@@ -122,32 +128,26 @@ export function MenuBoard({
     };
   }, [categoryId, categories.length]);
 
-  useEffect(() => {
-    filterKey.current = `${search}\u0000${categoryId}`;
-    setItems(initialItems);
-    setCursor(initialCursor);
-    setLoadError(false);
-  }, [initialItems, initialCursor, search, categoryId]);
-
   async function loadMore() {
     if (!cursor || loading) return;
-    const key = filterKey.current;
-    setLoading(true);
-    setLoadError(false);
+    // Only this exact pending page may append items, change the cursor or release busy state.
+    const pending = { ...current, loading: true, loadError: false };
+    setResults((active) => active === current ? pending : active);
     try {
       const page = await loadMoreStorefrontMenu({ search, categoryId, after: cursor });
-      if (key !== filterKey.current) return;
-      if (page.kind !== "ok") {
-        setLoadError(true);
+      if (page.kind === "ok") {
+        setResults((active) => active !== pending ? active : {
+          ...active,
+          items: [...active.items, ...page.items.filter((item) => !active.items.some((existing) => existing.id === item.id))],
+          cursor: page.nextCursor,
+          loading: false,
+        });
         return;
       }
-      setItems((current) => [...current, ...page.items.filter((item) => !current.some((existing) => existing.id === item.id))]);
-      setCursor(page.nextCursor);
     } catch {
-      if (key === filterKey.current) setLoadError(true);
-    } finally {
-      if (key === filterKey.current) setLoading(false);
+      // The same retry state covers both rejected and unavailable pages.
     }
+    setResults((active) => active !== pending ? active : { ...active, loading: false, loadError: true });
   }
 
   const categoryOrder = new Map(categories.map((category, index) => [category.id, index]));
@@ -192,7 +192,7 @@ export function MenuBoard({
         <form className="sf-search" action="/#menu" method="get" role="search">
           <Search className="size-4" aria-hidden="true" />
           <label htmlFor="menu-search" className="sr-only">Search the menu</label>
-          <input id="menu-search" name="q" type="search" defaultValue={search} maxLength={100} placeholder="Search menu" />
+          <input key={search} id="menu-search" name="q" type="search" defaultValue={search} maxLength={100} placeholder="Search menu" />
           {categoryId ? <input type="hidden" name="category" value={categoryId} /> : null}
           <button type="submit" className="sr-only">Search</button>
         </form>
