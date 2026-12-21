@@ -44,7 +44,7 @@ export async function MenuItemPage({ id }: { id: string }) {
   return (
     <StorefrontShell cartBar={false} rail tabbar={false} active="menu">
       <main className="sf-container sf-page sf-has-addbar">
-        <Link href="/#menu" className="sf-back-link">
+        <Link href={item.category?.name && item.category.id ? `/?category=${encodeURIComponent(item.category.id)}#menu` : "/#menu"} className="sf-back-link">
           <ArrowLeft className="size-4" aria-hidden="true" />
           {item.category?.name ? `Menu: ${item.category.name}` : "Menu"}
         </Link>
