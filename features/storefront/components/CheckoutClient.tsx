@@ -35,6 +35,19 @@ function sessionStore(): Storage | null {
   }
 }
 
+// Only a reload of the checkout entry that started this handoff can recover it.
+// Keep the receipt proof and contact details out of browser history.
+function canRecoverReceipt(saved: CheckoutAttempt, customer: CheckoutCustomer | null) {
+  const mark = window.history.state?.coffeeReceipt;
+  const navigation = window.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const age = Date.now() - mark?.at;
+  return navigation?.type === "reload" && age >= 0 && age < 10 * 60_000
+    && mark.key === saved.idempotencyKey && mark.order === saved.orderId
+    && mark.quote === saved.request.quoteFingerprint
+    && mark.member === Boolean(customer) && (!customer || (customer.email && customer.email === saved.request.customerEmail))
+    && !loadCartLines().length;
+}
+
 function quoteItems(lines: CartLine[]) {
   return lines.map((line) => ({ menuItemId: line.menuItemId, quantity: line.quantity, modifierIds: line.modifierIds, specialInstructions: line.notes || undefined }));
 }
@@ -96,7 +109,9 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
     setPickupChoiceState(loadPickupChoice(true));
     const storage = sessionStore();
     const saved = storage ? loadCheckoutAttempt(storage) : null;
-    if (saved) {
+    if (storage && saved?.orderId && !canRecoverReceipt(saved, customer)) {
+      clearCheckoutAttempt(storage);
+    } else if (saved) {
       setAttempt(saved);
       setCustomerName(saved.request.customerName);
       setCustomerEmail(saved.request.customerEmail || "");
@@ -213,16 +228,45 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
 
   function finishSuccess(current: CheckoutAttempt, orderId: string, card: CardPageTarget | null) {
     const storage = sessionStore();
-    // Record the receipt before any cleanup, so an interrupted cleanup still leaves a way back to it.
-    if (storage) {
-      try { saveCheckoutAttempt(storage, { ...current, orderId }); } catch { /* the receipt link below still carries the proof */ }
+    const confirmed = { ...current, orderId };
+    const stored = storage && loadCheckoutAttempt(storage);
+    if (stored && JSON.stringify(stored) !== JSON.stringify(current)) {
+      card?.cancel();
+      setPending(false);
+      setError("Checkout changed. Reload this tab to review the current request before ordering again.");
+      return;
     }
+    const hosted = onlinePayment && payOnline && current.total > 0;
+    setAttempt(confirmed);
+    try {
+      if (!storage || !stored) throw new Error();
+      saveCheckoutAttempt(storage, confirmed);
+      if (hosted) {
+        const coffeeReceipt = { at: Date.now(), key: current.idempotencyKey, order: orderId,
+          quote: current.request.quoteFingerprint, member: Boolean(customer) };
+        window.history.replaceState({ ...window.history.state, coffeeReceipt }, "");
+      }
+    } catch {
+      // The order exists. If recovery can't be armed, go straight to its receipt.
+      if (storage && JSON.stringify(loadCheckoutAttempt(storage)) === JSON.stringify(current)) {
+        clearCheckoutAttempt(storage);
+      }
+      removeCartLines(current.cartIds);
+      card?.cancel();
+      router.push(receiptHref(orderId, current.receiptKey));
+      return;
+    }
+    const ownsReceipt = () => JSON.stringify(loadCheckoutAttempt(storage)) === JSON.stringify(confirmed);
     removeCartLines(current.cartIds);
-    if (storage) clearCheckoutAttempt(storage);
-    if (onlinePayment && payOnline && current.total > 0) {
-      // The order exists either way; if the card page can't open, the receipt offers it again.
+    if (hosted) {
+      // Keep recovery through the navigation gap, even if the response was lost.
       void startOnlinePayment(orderId, current.receiptKey, crypto.randomUUID())
         .then((result) => {
+          if (!ownsReceipt()) {
+            setPending(false);
+            card?.cancel();
+            return;
+          }
           if (result.checkoutUrl && card) {
             card.go(result.checkoutUrl);
             // In a framed shop the card page opened in its own window; this page shows the receipt.
@@ -234,15 +278,23 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
         })
         .catch(() => {
           card?.cancel();
-          router.push(receiptHref(orderId, current.receiptKey));
+          if (ownsReceipt()) router.push(receiptHref(orderId, current.receiptKey));
+          else setPending(false);
         });
       return;
     }
+    if (ownsReceipt()) clearCheckoutAttempt(storage);
     card?.cancel();
     router.push(receiptHref(orderId, current.receiptKey));
   }
 
   async function send(current: CheckoutAttempt) {
+    if (current.orderId) return;
+    const storage = sessionStore();
+    if (!storage || JSON.stringify(loadCheckoutAttempt(storage)) !== JSON.stringify(current)) {
+      setError("Checkout changed. Reload this tab before trying again.");
+      return;
+    }
     // Runs inside the tap, before any await, so a framed shop may open the card page window.
     const card = onlinePayment && payOnline ? prepareCardPage() : null;
     setPending(true);
@@ -471,7 +523,7 @@ export function CheckoutClient({ customer = null, hours = null, onlinePayment = 
           </p>
 
           {attempt ? (
-            <div className="sf-alert-error sf-attempt" role="region" aria-label="Unconfirmed pickup request">
+            <div className="sf-alert-error sf-attempt" role="region" aria-label={attempt.orderId ? "Pickup receipt" : "Unconfirmed pickup request"}>
               <p>
                 {attempt.orderId
                   ? "Your last pickup request was sent."
