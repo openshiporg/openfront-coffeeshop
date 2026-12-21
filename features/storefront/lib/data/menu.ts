@@ -82,14 +82,19 @@ const MENU_ITEM_QUERY = `
 
 type MenuResponse = { getCoffeeMenu: { categories?: StorefrontMenuCategory[]; items?: StorefrontMenuItem[]; nextCursor?: string | null; hasUncategorized?: boolean | null } | null };
 
+function hasMenuIdentity(row: { id: string; name: string } | null | undefined) {
+  return typeof row?.id === "string" && row.id.length > 0 && typeof row.name === "string";
+}
+
 export async function fetchStorefrontMenuPage(filters: StorefrontMenuFilters = {}): Promise<StorefrontMenuPage> {
   const response = await keystoneClient<MenuResponse>(
     MENU_QUERY,
     { search: filters.search?.trim().slice(0, 100) || null, categoryId: filters.categoryId || null, after: filters.after || null },
     { cache: "no-store" },
   );
-  const menu = response.success ? response.data.getCoffeeMenu : null;
+  const menu = response.success ? response.data?.getCoffeeMenu : null;
   if (!menu || !Array.isArray(menu.items) || !Array.isArray(menu.categories)) return { kind: "unavailable" };
+  if (!menu.items.every(hasMenuIdentity) || !menu.categories.every(hasMenuIdentity)) return { kind: "unavailable" };
   return { kind: "ok", categories: menu.categories, items: menu.items, nextCursor: menu.nextCursor || null, hasUncategorized: Boolean(menu.hasUncategorized) };
 }
 
@@ -104,7 +109,10 @@ export const getStorefrontMenuItem = cache(async function getStorefrontMenuItem(
     { cache: "no-store" }
   );
 
-  if (!response.success || !response.data.getCoffeeMenu || !Object.hasOwn(response.data.getCoffeeMenu, "item")) return { kind: "unavailable" };
-  const item = response.data.getCoffeeMenu.item;
-  return item ? { kind: "found", item } : { kind: "not-found" };
+  const menu = response.success ? response.data?.getCoffeeMenu : null;
+  if (!menu || !Object.hasOwn(menu, "item")) return { kind: "unavailable" };
+  const item = menu.item;
+  if (item === null) return { kind: "not-found" };
+  if (!hasMenuIdentity(item) || item.id !== id) return { kind: "unavailable" };
+  return { kind: "found", item };
 });
