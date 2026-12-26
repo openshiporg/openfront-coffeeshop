@@ -73,9 +73,10 @@ export function KdsBoard({
 
   const now = useNow();
   const [stationFilter, setStationFilter] = React.useState<string | null>(null);
-  const allStations = [...new Set([...STATIONS, ...items.map((item) => item.station || "unassigned")])]
+  // Keep the chosen station while other stations have work, so clearing its last ticket doesn't switch the screen to everyone's tickets.
+  const allStations = [...new Set([...STATIONS, ...items.map((item) => item.station || "unassigned"), ...(stationFilter ? [stationFilter] : [])])]
     .map((station) => ({ station, items: items.filter((item) => (item.station || "unassigned") === station) }))
-    .filter((group) => group.items.length > 0);
+    .filter((group) => group.items.length > 0 || (items.length > 0 && group.station === stationFilter));
   const stations = stationFilter && allStations.some((group) => group.station === stationFilter)
     ? allStations.filter((group) => group.station === stationFilter)
     : allStations;
@@ -161,6 +162,11 @@ export function KdsBoard({
               <h2 id={`station-${group.station}`} className="text-sm font-semibold capitalize">{stationLabel(group.station)}</h2>
               <span className="text-sm font-semibold tabular-nums">{group.items.length}</span>
             </header>
+            {group.items.length === 0 ? (
+              <p role="status" className="mt-3 text-sm text-muted-foreground">
+                No active items at this station{cursor || hasMore ? " on this page" : ""}. {items.length} at other stations.
+              </p>
+            ) : null}
             <ol className="mt-3 space-y-3">
               {group.items.map((item) => {
                 const next = canManageOrders && recoveryScope ? item.nextAction : null;
