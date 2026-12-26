@@ -176,9 +176,11 @@ export function KdsBoard({
                 const late = now !== null && promised !== null && Number.isFinite(promised) && now > promised && item.barStatus !== "ready";
                 // A ticket with a pickup time counts down to it; an ASAP ticket counts up from when it was queued.
                 const dueIn = now !== null && promised !== null && Number.isFinite(promised) && !late ? Math.max(0, Math.ceil((promised - now) / 60000)) : null;
+                // A made drink isn't late, but once its pickup time has gone there is nothing left to count down to.
+                const pickupAgo = dueIn === 0 && now !== null && promised !== null ? Math.floor((now - promised) / 60000) : 0;
                 const lateBy = late && now !== null && promised !== null ? Math.floor((now - promised) / 60000) : null;
                 const ageMinutes = lateBy !== null ? Math.max(15, waited ?? 0) : waited;
-                const ageLabel = lateBy !== null ? (lateBy >= 24 * 60 && promised !== null ? `Overdue since ${new Date(promised).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : `Late ${formatAge(lateBy)}`) : dueIn !== null ? `Due in ${formatAge(dueIn)}` : undefined;
+                const ageLabel = lateBy !== null ? (lateBy >= 24 * 60 && promised !== null ? `Overdue since ${new Date(promised).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : `Late ${formatAge(lateBy)}`) : pickupAgo > 0 ? `Pickup ${formatAge(pickupAgo)} ago` : dueIn !== null ? `Due in ${formatAge(dueIn)}` : undefined;
                 return (
                   <li key={item.id}>
                     <article className={`rounded-[6px] border bg-card text-card-foreground ${item.order.isRush ? "border-red-500/60" : ""}`}>

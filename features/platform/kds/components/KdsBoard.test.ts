@@ -1,4 +1,4 @@
-// A bar screen set to one station must never switch itself to another station's tickets.
+// A bar screen set to one station must never switch itself to another station's tickets, and a made drink must not count down to a pickup time that has gone.
 // node --import tsx --test features/platform/kds/components/KdsBoard.test.ts
 // Real board, tabs, ticket ages and command recovery. React's hooks run in memory; the router, session storage, helpers in
 // lib/ and the server action are stand-ins, so no order is touched and there is no network, database or browser.
@@ -58,13 +58,13 @@ const ticket = (name: string, station: string | null) => ({
 });
 
 function bar() {
-  const { React, render } = hooks(), sent: any[] = [], stored = new Map<string, string>(), router = { refresh() {} };
+  const { React, render } = hooks(), clocks: Array<() => void> = [], sent: any[] = [], stored = new Map<string, string>(), router = { refresh() {} };
   const ports: Record<string, unknown> = {
     react: React, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' }, 'lucide-react': { Zap: 'svg' }, 'next/link': { __esModule: true, default: 'a' }, 'next/navigation': { useRouter: () => router },
     'lib/utils': { cn: () => '' }, 'lib/date-time': { formatStaffPickupTime: String },
     'features/platform/kds/actions/update-kds-item': { updateKdsItemAction: async (command: unknown) => { sent.push(command); return { success: false }; } },
   };
-  const window = { setInterval: () => 0, clearInterval() {}, sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) } };
+  const window = { setInterval: (run: () => void, every: number) => { if (every === 15000) clocks.push(run); return 0; }, clearInterval() {}, sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) } };
   const load = (relative: string): any => {
     const file = ['.tsx', '.ts'].map(extension => relative + extension).find(name => existsSync(name));
     assert.ok(file, `Missing ${relative}`);
@@ -93,6 +93,10 @@ function bar() {
     },
     choose(label: string) { const tab = tabs().find(n => text(n).startsWith(label)); assert.ok(tab, `${label} tab`); tab.props.onClick(); },
     chosen: () => tabs().filter(n => n.props['aria-pressed']).map(n => text(n)),
+    /** The board's own clock ticks. */
+    tick: () => clocks.forEach(run => run()),
+    /** The age and pickup lines at the top of each ticket. */
+    times: () => view().filter(n => n.type === 'span' && n.props.title).map(n => text(n)).concat(view().filter(n => n.type === 'span' && n.props.className === 'text-xs tabular-nums text-muted-foreground').map(n => text(n))),
     tickets: () => view().filter(n => n.type === 'h3').map(n => text(n).replace('1× ', '')),
     stations: () => view().filter(n => n.type === 'h2' && String(n.props.id).startsWith('station-')).map(n => text(n)),
     messages: () => view().filter(n => n.props.role === 'status').map(n => text(n)),
@@ -178,4 +182,49 @@ test('a failed read is reported as unavailable, not as an empty station', () => 
   board.choose('espresso bar');
   board.queue([], { loadUnavailable: true });
   assert.deepEqual(board.messages(), ['Kitchen queue unavailable. Refresh to try again.']);
+});
+
+const PICKUP = Date.parse('2026-06-10T15:00:00Z'), MINUTE = 60_000;
+const drink = (barStatus: string, promisedAt: string | null = new Date(PICKUP).toISOString(), queuedAt: string | null = new Date(PICKUP - 10 * MINUTE).toISOString()) => {
+  const base = ticket('Latte', 'espresso_bar');
+  return { ...base, barStatus, queuedAt, order: { ...base.order, promisedAt } };
+};
+const at = (t: any, minutes: number) => { t.mock.timers.reset(); t.mock.timers.enable({ apis: ['Date'], now: PICKUP + minutes * MINUTE }); };
+
+test('a made drink nobody has collected shows how long ago its pickup was, not a countdown', t => {
+  for (const [minutes, times] of [[1, ['11m', 'Pickup 1m ago']], [40, ['50m', 'Pickup 40m ago']], [125, ['2h 15m', 'Pickup 2h 05m ago']]] as const) {
+    at(t, minutes);
+    const board = bar();
+    board.queue([drink('ready')]);
+    assert.deepEqual(board.times(), times);
+  }
+});
+
+test('an open board moves from the countdown to the time since pickup as its clock ticks', t => {
+  at(t, -2);
+  const board = bar();
+  board.queue([drink('ready')]);
+  assert.deepEqual(board.times(), ['8m', 'Due in 2m']);
+  at(t, 0); board.tick();
+  assert.deepEqual(board.times(), ['10m', 'Due in 0m']);
+  at(t, 3); board.tick();
+  assert.deepEqual(board.times(), ['13m', 'Pickup 3m ago']);
+  board.queue([]);
+  assert.deepEqual(board.messages(), ['Bar is clear.']);
+});
+
+test('a made drink with no queue time still shows when its pickup was', t => {
+  at(t, 40);
+  const board = bar();
+  board.queue([drink('ready', undefined, null)]);
+  assert.deepEqual(board.times(), ['Pickup 40m ago']);
+});
+
+test('drinks still to make, future pickups and orders without a usable time read as before', t => {
+  at(t, 40);
+  const board = bar();
+  for (const status of ['queued', 'preparing']) { board.queue([drink(status)]); assert.deepEqual(board.times(), ['Late 40m']); }
+  for (const none of [null, 'not a date']) { board.queue([drink('ready', none)]); assert.deepEqual(board.times(), ['50m']); }
+  at(t, -5); board.tick();
+  for (const status of ['queued', 'preparing', 'ready']) { board.queue([drink(status)]); assert.deepEqual(board.times(), ['5m', 'Due in 5m']); }
 });
