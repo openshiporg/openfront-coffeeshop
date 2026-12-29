@@ -306,7 +306,8 @@ export async function OrderListPage({
             </Link>
           ))}
         </nav>
-        <form method="get" role="search" aria-label="Filter orders" className="relative flex flex-wrap items-center gap-2 [overflow-x:clip] [overflow-clip-margin:4px]">
+        {/* Reset uncontrolled fields on a new applied view, not on a queue refresh. */}
+        <form key={JSON.stringify(view)} method="get" role="search" aria-label="Filter orders" className="relative flex flex-wrap items-center gap-2 [overflow-x:clip] [overflow-clip-margin:4px]">
           <div className="relative min-w-0 flex-[1_1_16rem] sm:max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <label htmlFor="order-search" className="sr-only">Search orders</label>
@@ -338,7 +339,7 @@ export async function OrderListPage({
             </AlertDescription>
           </Alert>
         ) : nothingMatches ? (
-          <PlatformEmpty>{search ? `No orders match "${search}".` : tab === "active" ? "No active orders." : tab === "today" ? "No orders today." : "No finished orders."}</PlatformEmpty>
+          <PlatformEmpty>{search ? `No orders match "${search}".` : status !== "all" || fulfillment !== "all" ? "No orders match these filters." : tab === "active" ? "No active orders." : tab === "today" ? "No orders today." : "No finished orders."}</PlatformEmpty>
         ) : queue ? (
           <>
             {showActive ? (
@@ -380,7 +381,7 @@ export async function OrderListPage({
             {showHistory ? (
               <PlatformSection
                 id="order-history-heading"
-                title={tab === "today" ? "Finished today" : "History"}
+                title={tab === "today" ? "Finished orders placed today" : "History"}
                 meta={queue.historyCount}
                 actions={(
                   <nav aria-label="Order history pages" className="flex flex-wrap items-center gap-2">
