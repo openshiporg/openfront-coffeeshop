@@ -119,7 +119,8 @@ function PeriodForm({ input, error }: { input: PeriodInput; error: string | null
         </PillTrack>
       </nav>
       {custom ? (
-        <form method="get" action="/dashboard/platform/reports" className="flex flex-wrap items-end gap-3">
+        // The date pickers keep local drafts. Reset only when navigating to a different report URL.
+        <form key={reportHref(input, {})} method="get" action="/dashboard/platform/reports" className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="period" value="custom" />
           <div className="grid gap-1.5">
             <Label htmlFor="report-start">Start</Label>
@@ -368,7 +369,7 @@ export async function CafeReportsPage({ searchParams }: { searchParams?: Promise
           {lowStock ? (
             <PlatformSection
               id="low-stock-heading"
-              title="Low stock"
+              title="Low stock now"
               meta={lowStock.totalCount ? count(lowStock.totalCount) : undefined}
               actions={(
                 <div className="flex items-center gap-1">
