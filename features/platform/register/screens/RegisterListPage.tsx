@@ -133,12 +133,27 @@ function ErrorNote({ children }: { children: string }) {
   return <p role="alert" className="rounded-[6px] border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{children}</p>;
 }
 
-function Pages({ state, total }: { state: RegisterListState; total: number }) {
+function countLabel(count: number | null | undefined) {
+  return count == null ? "" : ` (${count})`;
+}
+
+function EmptyPage({ state }: { state: RegisterListState }) {
+  const filtered = state.range !== "all" || (state.view === "shifts"
+    ? state.status !== "all"
+    : state.method !== "all" || state.paymentStatus !== "all" || Boolean(state.search));
+  const scope = state.page > 1 ? `on page ${state.page}` : filtered ? "for these filters" : "in this view";
+  return <PlatformEmpty>No {state.view} shown {scope}.</PlatformEmpty>;
+}
+
+function Pages({ state, total, shown }: { state: RegisterListState; total: number; shown: number }) {
   const pageCount = Math.max(1, Math.ceil(total / REGISTER_PAGE_SIZE));
   if (pageCount <= 1) return null;
+  // Counts and rows are separate reads. Keep the existing links even if they disagree.
+  const end = (state.page - 1) * REGISTER_PAGE_SIZE + shown;
+  const consistent = total >= end && (shown === REGISTER_PAGE_SIZE || total === end);
   return (
     <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-      <span className="tabular-nums">Page {state.page} of {pageCount}</span>
+      <span className="tabular-nums">Page {state.page}{consistent ? ` of ${pageCount}` : ""}</span>
       <div className="flex gap-2">
         {state.page > 1 ? <Link className={outlineLink} href={registerListHref({ ...state, page: state.page - 1 })}>Previous</Link> : null}
         {state.page < pageCount ? <Link className={outlineLink} href={registerListHref({ ...state, page: state.page + 1 })}>Next</Link> : null}
@@ -366,18 +381,18 @@ export async function RegisterListPage({ state }: { state: RegisterListState }) 
                 <>
                   <label htmlFor="register-status" className="sr-only">Shift status</label>
                   <FilterSelect id="register-status" name="status" defaultValue={state.status}>
-                    {SHIFT_TABS.map((tab) => <option key={tab.value} value={tab.value}>{tab.value === "all" ? "All shifts" : tab.label}{shifts ? ` (${tab.count(shifts)})` : ""}</option>)}
+                    {SHIFT_TABS.map((tab) => <option key={tab.value} value={tab.value}>{tab.value === "all" ? "All shifts" : tab.label}{shifts ? countLabel(tab.count(shifts)) : ""}</option>)}
                   </FilterSelect>
                 </>
               ) : (
                 <>
                   <label htmlFor="register-method" className="sr-only">Method</label>
                   <FilterSelect id="register-method" name="method" defaultValue={state.method}>
-                    {METHOD_TABS.map((tab) => <option key={tab.value} value={tab.value}>{tab.value === "all" ? "All methods" : tab.label}{payments ? ` (${tab.count(payments)})` : ""}</option>)}
+                    {METHOD_TABS.map((tab) => <option key={tab.value} value={tab.value}>{tab.value === "all" ? "All methods" : tab.label}{payments ? countLabel(tab.count(payments)) : ""}</option>)}
                   </FilterSelect>
                   <label htmlFor="register-payment-status" className="sr-only">Payment status</label>
                   <FilterSelect id="register-payment-status" name="paymentStatus" defaultValue={state.paymentStatus}>
-                    {PAYMENT_STATUS_TABS.map((tab) => <option key={tab.value} value={tab.value}>{tab.label}{payments ? ` (${tab.count(payments)})` : ""}</option>)}
+                    {PAYMENT_STATUS_TABS.map((tab) => <option key={tab.value} value={tab.value}>{tab.label}{payments ? countLabel(tab.count(payments)) : ""}</option>)}
                   </FilterSelect>
                 </>
               )}
@@ -392,21 +407,25 @@ export async function RegisterListPage({ state }: { state: RegisterListState }) 
             <ErrorNote>{state.view === "shifts" ? "Unable to load shifts." : "Unable to load payments."}</ErrorNote>
             {state.view === "shifts" ? <ShiftHistoryLink className={outlineLink} history={historyHref}>Try again</ShiftHistoryLink> : null}
           </>
+        ) : state.view === "shifts" && !shifts?.registerShifts ? (
+          <ErrorNote>Cannot display shifts.</ErrorNote>
+        ) : state.view === "payments" && !payments?.payments ? (
+          <ErrorNote>Cannot display payments.</ErrorNote>
         ) : shifts ? (
           shifts.registerShifts?.length ? (
             <>
               <ShiftsTable rows={shifts.registerShifts} timezone={timezone} currency={currency}
                 history={historyHref} />
-              <Pages state={state} total={shifts.filteredCount} />
+              <Pages state={state} total={shifts.filteredCount} shown={shifts.registerShifts.length} />
             </>
-          ) : <PlatformEmpty>No shifts.</PlatformEmpty>
+          ) : <EmptyPage state={state} />
         ) : payments ? (
           payments.payments?.length ? (
             <>
               <PaymentsTable rows={payments.payments} timezone={timezone} currency={currency} />
-              <Pages state={state} total={payments.filteredCount} />
+              <Pages state={state} total={payments.filteredCount} shown={payments.payments.length} />
             </>
-          ) : <PlatformEmpty>{state.search ? "No matching payments." : "No payments."}</PlatformEmpty>
+          ) : <EmptyPage state={state} />
         ) : null}
       </div>
     </PageContainer>
