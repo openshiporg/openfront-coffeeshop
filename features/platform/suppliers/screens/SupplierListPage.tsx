@@ -42,7 +42,23 @@ function orderHref(supplier: SupplierRow) {
   return `${OPERATIONS_PATH}?purchaseSupplierSearch=${encodeURIComponent(supplier.name || "")}`;
 }
 
-function SupplierTable({ suppliers, canOrder }: { suppliers: SupplierRow[]; canOrder: boolean }) {
+// A search may identify a contact. Its offset is meaningful only within those results.
+function directoryContext(view: SupplierListView) {
+  return supplierListHref(view, { search: "", page: view.search ? 1 : view.page });
+}
+
+// Accept plain DNS names only, without URL repair, credentials, ports or encoded hosts.
+function businessHost(website?: string | null) {
+  if (!website || /[\s\\@]/.test(website)) return "";
+  const host = website.replace(/^https?:\/\//i, "").split(/[/?#]/, 1)[0];
+  const labels = host.split(".");
+  if (host.length > 253 || labels.length < 2 || !/^[a-z]{2,63}$/i.test(labels[labels.length - 1])) return "";
+  if (!labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label) && !/^xn--/i.test(label))) return "";
+  return host.toLowerCase();
+}
+
+function SupplierTable({ suppliers, canOrder, view }: { view: SupplierListView; suppliers: SupplierRow[]; canOrder: boolean }) {
+  const filters = directoryContext(view).slice(SUPPLIERS_PATH.length);
   return (
     <PlatformTable
       label="Suppliers"
@@ -59,10 +75,13 @@ function SupplierTable({ suppliers, canOrder }: { suppliers: SupplierRow[]; canO
       {suppliers.map((supplier) => {
         const status = supplierStatus(supplier.status);
         const lead = supplier.leadTimeDays ?? 0;
+        const host = businessHost(supplier.website);
         return (
           <tr key={supplier.id} className="transition-colors hover:bg-muted/30">
             <td className={cn(platformTd, "min-w-36")}>
-              <Link href={`${SUPPLIERS_PATH}/${supplier.id}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">{supplier.name || "Untitled supplier"}</Link>
+              <Link href={`${SUPPLIERS_PATH}/${supplier.id}${filters}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">{supplier.name || "Untitled supplier"}
+                {host ? <span className="block text-xs font-normal text-muted-foreground"> {host}</span> : null}
+              </Link>
               {supplier.contactName ? <p className="text-xs text-muted-foreground md:hidden">{supplier.contactName}</p> : null}
             </td>
             <td className={cn(platformTd, "whitespace-nowrap")}><span className="inline-flex items-center gap-2"><StatusDot tone={status.tone} />{status.label}</span></td>
@@ -120,7 +139,7 @@ export async function SupplierListPage({ view }: { view: SupplierListView }) {
               ))}
             </PillTrack>
           </nav>
-          <form method="get" role="search" className="flex max-w-xl items-center gap-2">
+          <form key={JSON.stringify(view)} method="get" role="search" className="flex max-w-xl items-center gap-2">
             {view.status !== "all" ? <input type="hidden" name="status" value={view.status} /> : null}
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -135,11 +154,11 @@ export async function SupplierListPage({ view }: { view: SupplierListView }) {
         {!data ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-destructive/40 bg-destructive/5 p-4 text-sm">
             <div className="space-y-0.5"><p className="font-medium">Suppliers didn&apos;t load</p><p className="text-muted-foreground">Nothing was changed. Inventory still opens.</p></div>
-            <Button asChild variant="outline" className="rounded-[6px] active:scale-[0.97]"><Link href={supplierListHref(view)}>Try again</Link></Button>
+            <Button asChild variant="outline" className="rounded-[6px] active:scale-[0.97]"><Link href={directoryContext(view)}>{view.search ? "Retry without search" : "Try again"}</Link></Button>
           </div>
         ) : data.suppliers.length ? (
           <>
-            <SupplierTable suppliers={data.suppliers} canOrder={data.canManage} />
+            <SupplierTable view={view} suppliers={data.suppliers} canOrder={data.canManage} />
             {pageCount > 1 ? (
               <nav aria-label="Supplier pages" className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm tabular-nums text-muted-foreground">Page {view.page} of {pageCount}</span>
@@ -151,7 +170,11 @@ export async function SupplierListPage({ view }: { view: SupplierListView }) {
             ) : null}
           </>
         ) : (
-          <PlatformEmpty>{view.page > 1 ? "No more suppliers." : view.search ? `No suppliers match "${view.search}".` : "No suppliers."}</PlatformEmpty>
+          <PlatformEmpty>
+            {view.page > 1 ? (
+              <>No more suppliers. <Link className="underline" href={supplierListHref(view, { page: 1 })}>First page</Link></>
+            ) : view.search ? `No suppliers match "${view.search}".` : view.status !== "all" ? "No suppliers with this status." : "No suppliers."}
+          </PlatformEmpty>
         )}
       </div>
     </PageContainer>

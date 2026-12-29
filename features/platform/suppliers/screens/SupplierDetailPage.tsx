@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { PageContainer } from "@/features/dashboard/components/PageContainer";
-import { PillLink, PillTrack } from "@/features/platform/components/PillTabs";
+import { DetailLink, DetailTab, SupplierFrame } from "./SupplierNavigation";
+import { PillTrack } from "@/features/platform/components/PillTabs";
 import { PlatformEmpty, PlatformHeader, PlatformSection, PlatformTable, platformTd } from "@/features/platform/components/PlatformPage";
 import { StatusDot } from "@/features/platform/components/StatusTitle";
 import { cn } from "@/lib/utils";
@@ -50,22 +50,16 @@ export async function SupplierDetailPage({ id, view }: { id: string; view: Suppl
   const result = await loadSupplierDetail(id, view.po, view.poPage);
   if (result.success && !result.data.supplier) notFound();
 
-  const breadcrumbs = [
-    { type: "link" as const, label: "Dashboard", href: "/dashboard" },
-    { type: "link" as const, label: "Suppliers", href: SUPPLIERS_PATH },
-    { type: "page" as const, label: result.success ? result.data.supplier?.name || "Supplier" : "Supplier" },
-  ];
-
   if (!result.success) {
     return (
-      <PageContainer title="Supplier" header={<PlatformHeader title="Supplier" />} breadcrumbs={breadcrumbs}>
+      <SupplierFrame title="Supplier" header={<PlatformHeader title="Supplier" />}>
         <div className="px-4 pb-8 md:px-6">
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-destructive/40 bg-destructive/5 p-4 text-sm">
             <div className="space-y-0.5"><p className="font-medium">This supplier didn&apos;t load</p><p className="text-muted-foreground">Nothing was changed.</p></div>
-            <Button asChild variant="outline" className="rounded-[6px]"><Link href={supplierDetailHref(id, view)}>Try again</Link></Button>
+            <Button asChild variant="outline" className="rounded-[6px]"><DetailLink href={supplierDetailHref(id, view)}>Try again</DetailLink></Button>
           </div>
         </div>
-      </PageContainer>
+      </SupplierFrame>
     );
   }
 
@@ -106,7 +100,7 @@ export async function SupplierDetailPage({ id, view }: { id: string; view: Suppl
   );
 
   return (
-    <PageContainer title={supplier.name || "Supplier"} header={header} breadcrumbs={breadcrumbs}>
+    <SupplierFrame title={supplier.name || "Supplier"} header={header}>
       <div className="space-y-8 px-4 pb-24 md:px-6">
         <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-[6px] border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Contact">{supplier.contactName || "—"}</Field>
@@ -126,20 +120,22 @@ export async function SupplierDetailPage({ id, view }: { id: string; view: Suppl
           id="supplier-pos-heading"
           title="Purchase orders"
           meta={poTotal}
-          actions={poPages > 1 ? (
+          actions={view.poPage > poPages ? (
+            <DetailLink href={supplierDetailHref(supplier.id, view, { poPage: 1 })} className="underline">First page</DetailLink>
+          ) : poPages > 1 ? (
             <nav aria-label="Purchase order pages" className="flex items-center gap-2">
               <span className="text-xs tabular-nums text-muted-foreground">{view.poPage} / {poPages}</span>
-              {view.poPage > 1 ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={supplierDetailHref(supplier.id, view, { poPage: view.poPage - 1 })} scroll={false}>Newer</Link></Button> : null}
-              {view.poPage < poPages ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={supplierDetailHref(supplier.id, view, { poPage: view.poPage + 1 })} scroll={false}>Older</Link></Button> : null}
+              {view.poPage > 1 ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><DetailLink href={supplierDetailHref(supplier.id, view, { poPage: view.poPage - 1 })} scroll={false}>Newer</DetailLink></Button> : null}
+              {view.poPage < poPages ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><DetailLink href={supplierDetailHref(supplier.id, view, { poPage: view.poPage + 1 })} scroll={false}>Older</DetailLink></Button> : null}
             </nav>
           ) : null}
         >
           <nav aria-label="Purchase order status" className="min-w-0 max-w-full">
             <PillTrack label="Purchase order status">
               {PO_TABS.filter((tab) => tab.value !== "draft" || poCounts.draft > 0).map((tab) => (
-                <PillLink key={tab.value} href={supplierDetailHref(supplier.id, view, { po: tab.value, poPage: 1 })} active={view.po === tab.value} count={poCounts[tab.value]}>
+                <DetailTab key={tab.value} href={supplierDetailHref(supplier.id, view, { po: tab.value, poPage: 1 })} active={view.po === tab.value} count={poCounts[tab.value]}>
                   {tab.label}
-                </PillLink>
+                </DetailTab>
               ))}
             </PillTrack>
           </nav>
@@ -186,9 +182,9 @@ export async function SupplierDetailPage({ id, view }: { id: string; view: Suppl
                 );
               })}
             </PlatformTable>
-          ) : <PlatformEmpty>No inventory items.</PlatformEmpty>}
+          ) : <PlatformEmpty>No inventory items to show. The item list may be empty or unavailable.</PlatformEmpty>}
         </PlatformSection>
       </div>
-    </PageContainer>
+    </SupplierFrame>
   );
 }
