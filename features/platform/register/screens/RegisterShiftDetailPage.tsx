@@ -82,12 +82,17 @@ function detailHref(id: string, pages: ShiftDetailPages) {
   return `/dashboard/platform/register/${id}${query ? `?${query}` : ""}`;
 }
 
-function Pager({ label, page, total, href }: { label: string; page: number; total: number; href: (page: number) => string }) {
+function Pager({ label, page, total, shown, href }: {
+  label: string; page: number; total: number; shown: number; href: (page: number) => string;
+}) {
   const pageCount = Math.max(1, Math.ceil(total / REGISTER_PAGE_SIZE));
   if (pageCount <= 1) return null;
+  // Rows and counts can drift. Keep navigation intact but omit a contradictory total.
+  const remaining = total - (page - 1) * REGISTER_PAGE_SIZE;
+  const consistent = shown > 0 && shown === Math.min(remaining, REGISTER_PAGE_SIZE);
   return (
     <nav aria-label={label} className="flex items-center gap-2">
-      <span className="text-sm tabular-nums text-muted-foreground">{page}/{pageCount}</span>
+      <span className="text-sm tabular-nums text-muted-foreground">{consistent ? `${page}/${pageCount}` : `Page ${page}`}</span>
       {page > 1 ? <ShiftLink path={href(page - 1)}>Newer</ShiftLink> : null}
       {page < pageCount ? <ShiftLink path={href(page + 1)}>Older</ShiftLink> : null}
     </nav>
@@ -204,7 +209,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
           </dl>
         </PlatformSection>
 
-        <PlatformSection id="shift-movements-heading" title="Cash movements" meta={data?.movementsCount ?? 0} actions={<Pager label="Cash movement pages" page={pages.movementsPage} total={data?.movementsCount ?? 0} href={href("movementsPage")} />}>
+        <PlatformSection id="shift-movements-heading" title="Cash movements" meta={data?.movementsCount ?? 0} actions={<Pager label="Cash movement pages" page={pages.movementsPage} shown={movements.length} total={data?.movementsCount ?? 0} href={href("movementsPage")} />}>
           {movements.length ? (
             <PlatformTable label="Cash movements" className={stackTable} head={[{ label: "Movement" }, { label: "Reason" }, { label: "Recorded" }, { label: "Amount", className: "text-right" }]}>
               {movements.map((movement) => (
@@ -219,7 +224,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
           ) : <PlatformEmpty>No cash movements shown {pages.movementsPage > 1 ? `on page ${pages.movementsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
 
-        <PlatformSection id="shift-receipts-heading" title="POS receipts" meta={data?.receiptsCount ?? 0} actions={<Pager label="Receipt pages" page={pages.receiptsPage} total={data?.receiptsCount ?? 0} href={href("receiptsPage")} />}>
+        <PlatformSection id="shift-receipts-heading" title="POS receipts" meta={data?.receiptsCount ?? 0} actions={<Pager label="Receipt pages" page={pages.receiptsPage} shown={receipts.length} total={data?.receiptsCount ?? 0} href={href("receiptsPage")} />}>
           {receipts.length ? (
             <PlatformTable label="POS receipts" className={stackTable} head={[{ label: "Receipt" }, { label: "Status" }, { label: "Closed" }, { label: "Tip", className: "text-right" }, { label: "Total", className: "text-right" }, { label: "Order" }]}>
               {receipts.map((receipt) => {
@@ -239,7 +244,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
           ) : <PlatformEmpty>No receipts shown {pages.receiptsPage > 1 ? `on page ${pages.receiptsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
 
-        <PlatformSection id="shift-payments-heading" title="Payments" meta={data?.paymentsCount ?? 0} actions={<Pager label="Payment pages" page={pages.paymentsPage} total={data?.paymentsCount ?? 0} href={href("paymentsPage")} />}>
+        <PlatformSection id="shift-payments-heading" title="Payments" meta={data?.paymentsCount ?? 0} actions={<Pager label="Payment pages" page={pages.paymentsPage} shown={payments.length} total={data?.paymentsCount ?? 0} href={href("paymentsPage")} />}>
           {payments.length ? (
             <PlatformTable label="Shift payments" className={stackTable} head={[{ label: "Time" }, { label: "Method" }, { label: "Status" }, { label: "Amount", className: "text-right" }, { label: "Refunded", className: "text-right" }, { label: "Order" }]}>
               {payments.map((payment) => {
@@ -259,7 +264,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
           ) : <PlatformEmpty>No payments shown {pages.paymentsPage > 1 ? `on page ${pages.paymentsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
 
-        <PlatformSection id="shift-refunds-heading" title="Refunds paid out" meta={data?.refundsCount ?? 0} actions={<Pager label="Refund pages" page={pages.refundsPage} total={data?.refundsCount ?? 0} href={href("refundsPage")} />}>
+        <PlatformSection id="shift-refunds-heading" title="Refunds paid out" meta={data?.refundsCount ?? 0} actions={<Pager label="Refund pages" page={pages.refundsPage} shown={refunds.length} total={data?.refundsCount ?? 0} href={href("refundsPage")} />}>
           {refunds.length ? (
             <PlatformTable label="Refunds paid out" className={stackTable} head={[{ label: "Refunded" }, { label: "Method" }, { label: "Reason" }, { label: "Amount", className: "text-right" }, { label: "Order" }]}>
               {refunds.map((refund) => (
