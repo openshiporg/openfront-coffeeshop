@@ -109,6 +109,7 @@ export async function RecipeListPage({ search = "", status = "all", page = 1 }: 
   const canManage = Boolean(data?.authenticatedItem?.role?.canManageProducts);
   const pageCount = data ? Math.max(1, Math.ceil(data.filteredCount / RECIPE_PAGE_SIZE)) : 1;
   const view = { search: term, status };
+  const filters = recipesHref({ status, page: term ? 1 : page }).slice(recipesHref({}).length);
 
   const header = (
     <PlatformHeader
@@ -156,7 +157,7 @@ export async function RecipeListPage({ search = "", status = "all", page = 1 }: 
           </Alert>
         ) : !recipes.length ? (
           page > 1 ? (
-            <PlatformEmpty>No more recipes.</PlatformEmpty>
+            <PlatformEmpty>No more recipes. <Link href={recipesHref(view)} className="underline">First page</Link></PlatformEmpty>
           ) : term ? (
             <PlatformEmpty>No recipes match &quot;{term}&quot;.</PlatformEmpty>
           ) : (
@@ -186,7 +187,10 @@ export async function RecipeListPage({ search = "", status = "all", page = 1 }: 
                 return (
                   <tr key={recipe.id} className="transition-colors hover:bg-muted/30">
                     <td className={cn(platformTd, "min-w-40")}>
-                      <Link href={`/dashboard/platform/recipes/${recipe.id}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">{recipe.name || "Untitled recipe"}</Link>
+                      <Link href={`/dashboard/platform/recipes/${recipe.id}${filters}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">
+                        {recipe.name || "Untitled recipe"}
+                        <span className="sr-only"> · {recipe.menuItem?.name || "No menu item"} · {RECIPE_STATUS_LABELS[state]} · Yield {formatQuantity(recipe.yieldQuantity, format.locale)} {pluralUnit(recipe.yieldUnit, yieldCount)}</span>
+                      </Link>
                       <p className="truncate text-xs text-muted-foreground">{recipe.menuItem?.name || "No menu item"}</p>
                     </td>
                     <td className={cn(platformTd, "whitespace-nowrap")}><span className="inline-flex items-center gap-2"><StatusDot tone={RECIPE_STATUS_TONES[state]} />{RECIPE_STATUS_LABELS[state]}</span></td>

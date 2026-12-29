@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { PageContainer } from "@/features/dashboard/components/PageContainer";
+import { RecipeFrame, RecipeRetry } from "./RecipeNavigation";
 import { keystoneClient } from "@/features/dashboard/lib/keystoneClient";
 import { formatStoreDateTime } from "@/lib/date-time";
 import { PlatformEmpty, PlatformHeader, PlatformSection } from "@/features/platform/components/PlatformPage";
@@ -70,24 +70,18 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 export async function RecipeDetailPage({ id }: { id: string }) {
   const response = await keystoneClient<DetailData>(DETAIL_QUERY, { id }, { cache: "no-store" });
-  const breadcrumbs = [
-    { type: "link" as const, label: "Dashboard", href: "/dashboard" },
-    { type: "page" as const, label: "Platform" },
-    { type: "link" as const, label: "Recipes", href: "/dashboard/platform/recipes" },
-  ];
-
   if (!response.success) {
     return (
-      <PageContainer title="Recipe" breadcrumbs={[...breadcrumbs, { type: "page", label: "Recipe" }]}>
+      <RecipeFrame title="Recipe">
         <div className="px-4 md:px-6">
           <Alert variant="destructive" role="alert">
             <AlertTitle>This recipe didn&apos;t load</AlertTitle>
             <AlertDescription>
-              <p>Nothing was changed.</p><div className="mt-2"><Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={`/dashboard/platform/recipes/${id}`}>Try again</Link></Button></div>
+              <p>Nothing was changed.</p><div className="mt-2"><Button asChild size="sm" variant="outline" className="rounded-[6px]"><RecipeRetry recipeId={id} /></Button></div>
             </AlertDescription>
           </Alert>
         </div>
-      </PageContainer>
+      </RecipeFrame>
     );
   }
 
@@ -145,7 +139,7 @@ export async function RecipeDetailPage({ id }: { id: string }) {
   );
 
   return (
-    <PageContainer title={recipe.name || "Recipe"} header={header} breadcrumbs={[...breadcrumbs, { type: "page", label: recipe.name || "Recipe" }]}>
+    <RecipeFrame title={recipe.name || "Recipe"} header={header}>
       <div className="space-y-8 px-4 pb-24 md:px-6">
         <RecipeStatusActions recipeId={recipe.id} status={state} menuItemName={recipe.menuItem?.name ?? null} ingredientCount={data.ingredients.length} canManage={canManage} />
 
@@ -225,6 +219,6 @@ export async function RecipeDetailPage({ id }: { id: string }) {
           )}
         </PlatformSection>
       </div>
-    </PageContainer>
+    </RecipeFrame>
   );
 }
