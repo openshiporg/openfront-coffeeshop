@@ -57,7 +57,9 @@ const STATUS_TABS: Array<{ value: LoyaltyStatusFilter; label: string; count: (re
   { value: "closed", label: "Closed", count: (result) => result.closedCount },
   { value: "all", label: "All", count: (result) => result.allCount },
 ];
-function AccountTable({ accounts, timezone, canAdjust }: { accounts: AccountRow[]; timezone: string | null; canAdjust: boolean }) {
+function AccountTable({ accounts, timezone, canAdjust, view }: { view: LoyaltyListView; accounts: AccountRow[]; timezone: string | null; canAdjust: boolean }) {
+  // A page within a guest search has no meaning once the search is removed.
+  const filters = loyaltyListHref({ ...view, search: "", page: view.search ? 1 : view.page }).slice("/dashboard/platform/loyalty".length);
   return (
     <PlatformTable
       label="Rewards accounts"
@@ -78,7 +80,7 @@ function AccountTable({ accounts, timezone, canAdjust }: { accounts: AccountRow[
         return (
           <tr key={account.id} className="transition-colors hover:bg-muted/30">
             <td className={cn(platformTd, "min-w-40 max-w-72")}>
-              <Link href={href} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">{account.displayName || "Guest account"}</Link>
+              <Link href={href + filters} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">{account.displayName || "Guest account"}</Link>
               {account.customerEmail ? <p className="truncate text-xs text-muted-foreground">{account.customerEmail}</p> : null}
             </td>
             <td className={cn(platformTd, "whitespace-nowrap")}><span className="inline-flex items-center gap-2"><StatusDot tone={LOYALTY_STATUS_TONES[status] || "zinc"} />{LOYALTY_STATUS_LABELS[status] || status}</span></td>
@@ -165,7 +167,7 @@ export async function LoyaltyListPage({ view }: { view: LoyaltyListView }) {
           </div>
         ) : result.loyaltyAccounts.length ? (
           <>
-            <AccountTable accounts={result.loyaltyAccounts} timezone={timezone} canAdjust={Boolean(result.authenticatedItem?.role?.canManageLoyalty)} />
+            <AccountTable view={view} accounts={result.loyaltyAccounts} timezone={timezone} canAdjust={Boolean(result.authenticatedItem?.role?.canManageLoyalty)} />
             {pageCount > 1 ? (
               <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
                 <span className="tabular-nums">Page {view.page} of {pageCount}</span>
@@ -177,7 +179,9 @@ export async function LoyaltyListPage({ view }: { view: LoyaltyListView }) {
             ) : null}
           </>
         ) : (
-          <PlatformEmpty>{view.search ? `No guest matches "${view.search}".` : "No rewards accounts in this view."}</PlatformEmpty>
+          <PlatformEmpty>{view.page > 1 ? (
+            <>No more accounts on this page. <Link className="underline" href={loyaltyListHref({ ...view, page: 1 })}>First page</Link></>
+          ) : view.search ? `No guest matches "${view.search}".` : "No rewards accounts in this view."}</PlatformEmpty>
         )}
       </div>
     </PageContainer>

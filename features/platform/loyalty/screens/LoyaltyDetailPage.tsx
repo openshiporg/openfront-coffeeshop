@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PageContainer } from "@/features/dashboard/components/PageContainer";
+import { HistoryLink, RewardsFrame } from "./RewardsNavigation";
 import { keystoneClient } from "@/features/dashboard/lib/keystoneClient";
 import { formatStoreDateTime } from "@/lib/date-time";
 import { PlatformEmpty, PlatformHeader, PlatformSection } from "@/features/platform/components/PlatformPage";
@@ -84,12 +84,15 @@ function detailHref(id: string, pages: { eventsPage: number; ordersPage: number 
 
 function Pager({ label, page, total, href }: { label: string; page: number; total: number; href: (page: number) => string }) {
   const pageCount = Math.max(1, Math.ceil(total / LOYALTY_DETAIL_PAGE_SIZE));
+  if (page > pageCount) return (
+    <nav aria-label={label}><HistoryLink className="underline" href={href(1)} scroll={false}>First page</HistoryLink></nav>
+  );
   if (pageCount <= 1) return null;
   return (
     <nav aria-label={label} className="flex items-center gap-2">
       <span className="text-sm tabular-nums text-muted-foreground">{page}/{pageCount}</span>
-      {page > 1 ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={href(page - 1)} scroll={false}>Newer</Link></Button> : null}
-      {page < pageCount ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={href(page + 1)} scroll={false}>Older</Link></Button> : null}
+      {page > 1 ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><HistoryLink href={href(page - 1)} scroll={false}>Newer</HistoryLink></Button> : null}
+      {page < pageCount ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><HistoryLink href={href(page + 1)} scroll={false}>Older</HistoryLink></Button> : null}
     </nav>
   );
 }
@@ -121,21 +124,14 @@ export async function LoyaltyDetailPage({ id, eventsPage, ordersPage, adjust = f
   const canManage = Boolean(data?.authenticatedItem?.role?.canManageLoyalty);
   const title = account?.displayName || "Rewards account";
   const status = account?.status || "active";
-  const breadcrumbs = [
-    { type: "link" as const, label: "Dashboard", href: "/dashboard" },
-    { type: "page" as const, label: "Platform" },
-    { type: "link" as const, label: "Rewards", href: "/dashboard/platform/loyalty" },
-    { type: "page" as const, label: title },
-  ];
-
   if (!account && response.success) notFound();
   if (!account) {
     return (
-      <PageContainer title="Rewards account" breadcrumbs={breadcrumbs} header={<PlatformHeader title="Rewards account" />}>
+      <RewardsFrame title="Rewards account" header={<PlatformHeader title="Rewards account" />}>
         <div className="px-4 pb-24 md:px-6">
-          {response.success ? <PlatformEmpty>Account not found.</PlatformEmpty> : <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-destructive/40 bg-destructive/5 p-4 text-sm"><div className="space-y-0.5"><p className="font-medium">This account didn&apos;t load</p><p className="text-muted-foreground">Nothing was changed.</p></div><Button asChild variant="outline" className="rounded-[6px]"><Link href={`/dashboard/platform/loyalty/${id}`}>Try again</Link></Button></div>}
+          {response.success ? <PlatformEmpty>Account not found.</PlatformEmpty> : <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-destructive/40 bg-destructive/5 p-4 text-sm"><div className="space-y-0.5"><p className="font-medium">This account didn&apos;t load</p><p className="text-muted-foreground">Nothing was changed.</p></div><Button asChild variant="outline" className="rounded-[6px]"><HistoryLink href={detailHref(id, { eventsPage, ordersPage })}>Try again</HistoryLink></Button></div>}
         </div>
-      </PageContainer>
+      </RewardsFrame>
     );
   }
 
@@ -166,7 +162,7 @@ export async function LoyaltyDetailPage({ id, eventsPage, ordersPage, adjust = f
   const subscriptions = data?.subscriptions ?? [];
 
   return (
-    <PageContainer title={title} header={header} breadcrumbs={breadcrumbs}>
+    <RewardsFrame title={title} header={header}>
       <div className="space-y-8 px-4 pb-24 md:px-6">
         <PlatformSection id="loyalty-balance-heading" title="Balance">
           <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border bg-border text-sm sm:grid-cols-3 lg:grid-cols-6">
@@ -248,7 +244,7 @@ export async function LoyaltyDetailPage({ id, eventsPage, ordersPage, adjust = f
                 </li>
               ))}
             </ul>
-          ) : <PlatformEmpty>No orders.</PlatformEmpty>}
+          ) : <PlatformEmpty>{ordersPage > 1 ? "No orders on this page." : "No orders."}</PlatformEmpty>}
         </PlatformSection>
 
         <PlatformSection
@@ -284,9 +280,9 @@ export async function LoyaltyDetailPage({ id, eventsPage, ordersPage, adjust = f
                 </li>
               ))}
             </ul>
-          ) : <PlatformEmpty>No ledger entries.</PlatformEmpty>}
+          ) : <PlatformEmpty>{eventsPage > 1 ? "No ledger entries on this page." : "No ledger entries."}</PlatformEmpty>}
         </PlatformSection>
       </div>
-    </PageContainer>
+    </RewardsFrame>
   );
 }
