@@ -53,7 +53,12 @@ function shortfall(item: InventoryListItem) {
   return need > 0 ? need : 0;
 }
 
-function InventoryTable({ items, label, showReorder }: { items: InventoryListItem[]; label: string; showReorder: boolean }) {
+function InventoryTable({ items, label, showReorder, view }: { view: InventoryListView; items: InventoryListItem[]; label: string; showReorder: boolean }) {
+  // Free text and its page offset belong only to the directory.
+  const filters = inventoryListHref(view, {
+    search: "",
+    page: view.search || view.stock === "reorder" ? 1 : view.page,
+  }).slice(INVENTORY_PATH.length);
   return (
     <PlatformTable
       label={label}
@@ -76,7 +81,7 @@ function InventoryTable({ items, label, showReorder }: { items: InventoryListIte
         return (
           <tr key={item.id} className="transition-colors hover:bg-muted/30">
             <td className={cn(platformTd, "min-w-40")}>
-              <Link href={`${INVENTORY_PATH}/${item.id}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">{item.name || "Untitled item"}</Link>
+              <Link href={`${INVENTORY_PATH}/${item.id}${filters}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline [overflow-wrap:anywhere]">{item.name || "Untitled item"}<span className="sr-only"> · {[item.sku && "SKU " + item.sku, categoryLabel(item.category), unit, item.supplierName].filter(Boolean).join(" · ")}</span></Link>
               <p className="text-xs text-muted-foreground">{categoryLabel(item.category)}{item.sku ? ` · ${item.sku}` : ""}</p>
             </td>
             <td className={cn(platformTd, "whitespace-nowrap")}>
@@ -163,12 +168,13 @@ export async function InventoryListPage({ view }: { view: InventoryListView }) {
     />
   );
 
-  const emptyText = view.page > 1
+  const pastEnd = view.stock !== "reorder" && view.page > 1;
+  const emptyText = pastEnd
     ? "No more items."
     : view.search
       ? `No items match "${view.search}".`
       : view.stock === "reorder"
-        ? "Nothing to reorder. Every item is above its reorder point."
+        ? view.category ? "Nothing to reorder in this category." : "Nothing to reorder."
         : view.stock === "low"
           ? "No low items."
           : view.stock === "out"
@@ -189,7 +195,7 @@ export async function InventoryListPage({ view }: { view: InventoryListView }) {
         </nav>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <form method="get" role="search" className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-md">
+          <form key={JSON.stringify(view)} method="get" role="search" className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-md">
             {view.stock !== "reorder" ? <input type="hidden" name="stock" value={view.stock} /> : null}
             {view.category ? <input type="hidden" name="category" value={view.category} /> : null}
             <div className="relative min-w-0 flex-1">
@@ -215,7 +221,7 @@ export async function InventoryListPage({ view }: { view: InventoryListView }) {
           <LoadError view={view} />
         ) : loaded.items.length ? (
           <>
-            <InventoryTable items={loaded.items} label={TABS.find((tab) => tab.value === view.stock)?.label ?? "Inventory"} showReorder={Boolean(data?.canManage)} />
+            <InventoryTable view={view} items={loaded.items} label={TABS.find((tab) => tab.value === view.stock)?.label ?? "Inventory"} showReorder={Boolean(data?.canManage)} />
             {loaded.overflow.length ? (
               <p className="text-sm text-muted-foreground">
                 {loaded.overflow.map((entry, index) => (
@@ -240,6 +246,7 @@ export async function InventoryListPage({ view }: { view: InventoryListView }) {
         ) : (
           <PlatformEmpty>
             {emptyText}
+            {pastEnd ? <> <Link href={inventoryListHref(view, { page: 1 })} className="underline">First page</Link></> : null}
             {view.stock === "reorder" && !view.search ? <> <Link href={inventoryListHref(view, { stock: "all", page: 1 })} className="font-medium text-foreground underline underline-offset-4">All items</Link></> : null}
           </PlatformEmpty>
         )}

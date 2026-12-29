@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { PageContainer } from "@/features/dashboard/components/PageContainer";
+import { InventoryDetailFrame, InventoryPageLink } from "./InventoryNavigation";
 import { PlatformEmpty, PlatformHeader, PlatformSection } from "@/features/platform/components/PlatformPage";
 import { StatusDot } from "@/features/platform/components/StatusTitle";
 import { formatStoreDateTime } from "@/lib/date-time";
@@ -50,22 +50,16 @@ export async function InventoryDetailPage({ id, movementPage }: { id: string; mo
   const result = await loadInventoryDetail(id, movementPage);
   if (result.success && !result.data.item) notFound();
 
-  const breadcrumbs = [
-    { type: "link" as const, label: "Dashboard", href: "/dashboard" },
-    { type: "link" as const, label: "Inventory", href: INVENTORY_PATH },
-    { type: "page" as const, label: result.success ? result.data.item?.name || "Item" : "Item" },
-  ];
-
   if (!result.success) {
     return (
-      <PageContainer title="Inventory item" header={<PlatformHeader title="Inventory item" />} breadcrumbs={breadcrumbs}>
+      <InventoryDetailFrame title="Inventory item" header={<PlatformHeader title="Inventory item" />} itemLabel="Item">
         <div className="px-4 pb-8 md:px-6">
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-destructive/40 bg-destructive/5 p-4 text-sm">
             <div className="space-y-0.5"><p className="font-medium">This item didn&apos;t load</p><p className="text-muted-foreground">Nothing was changed.</p></div>
-            <Button asChild variant="outline" className="rounded-[6px]"><Link href={`${INVENTORY_PATH}/${id}`}>Try again</Link></Button>
+            <Button asChild variant="outline" className="rounded-[6px]"><InventoryPageLink href={`${INVENTORY_PATH}/${id}${movementPage > 1 ? `?movements=${movementPage}` : ""}`}>Try again</InventoryPageLink></Button>
           </div>
         </div>
-      </PageContainer>
+      </InventoryDetailFrame>
     );
   }
 
@@ -107,7 +101,7 @@ export async function InventoryDetailPage({ id, movementPage }: { id: string; mo
   );
 
   return (
-    <PageContainer title={item.name || "Inventory item"} header={header} breadcrumbs={breadcrumbs}>
+    <InventoryDetailFrame title={item.name || "Inventory item"} header={header} itemLabel={item.name || "Item"}>
       <div className="space-y-8 px-4 pb-24 md:px-6">
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-[6px] border border-border bg-card p-4 sm:grid-cols-3 lg:grid-cols-4">
           <Field label="On hand">{formatQuantity(item.currentStock)} {unit}</Field>
@@ -142,11 +136,13 @@ export async function InventoryDetailPage({ id, movementPage }: { id: string; mo
           id="movements-heading"
           title="Stock movements"
           meta={movementTotal}
-          actions={movementPages > 1 ? (
+          actions={movementPage > movementPages ? (
+            <InventoryPageLink href={detailPath} className="underline">Newest movements</InventoryPageLink>
+          ) : movementPages > 1 ? (
             <nav aria-label="Movement pages" className="flex items-center gap-2">
               <span className="text-xs tabular-nums text-muted-foreground">{movementPage} / {movementPages}</span>
-              {movementPage > 1 ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={`${detailPath}${movementPage > 2 ? `?movements=${movementPage - 1}` : ""}`} scroll={false}>Newer</Link></Button> : null}
-              {movementPage < movementPages ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={`${detailPath}?movements=${movementPage + 1}`} scroll={false}>Older</Link></Button> : null}
+              {movementPage > 1 ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><InventoryPageLink href={`${detailPath}${movementPage > 2 ? `?movements=${movementPage - 1}` : ""}`} scroll={false}>Newer</InventoryPageLink></Button> : null}
+              {movementPage < movementPages ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><InventoryPageLink href={`${detailPath}?movements=${movementPage + 1}`} scroll={false}>Older</InventoryPageLink></Button> : null}
             </nav>
           ) : null}
         >
@@ -206,6 +202,6 @@ export async function InventoryDetailPage({ id, movementPage }: { id: string; mo
           ) : <PlatformEmpty>No waste logged.</PlatformEmpty>}
         </PlatformSection>
       </div>
-    </PageContainer>
+    </InventoryDetailFrame>
   );
 }
