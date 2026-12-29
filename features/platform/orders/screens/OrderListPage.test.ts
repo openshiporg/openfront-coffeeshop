@@ -66,3 +66,18 @@ test('Today groups by placement, not completion; an empty subset is not an empty
   assert.ok((await render('tab=today')).messages.includes('No orders today.'));
   assert.ok((await render('tab=today', false)).messages.includes('Unable to load orders'));
 });
+
+test('a Register search only describes the current queue, not whether the order exists', async () => {
+  const query = 'search=C-1042';
+  for (const [suffix, expected] of [
+    ['', 'No matches in Active. Check History for finished orders.'],
+    ['&tab=today', 'No matches in Today.'],
+    ['&tab=history', 'No matches in History.'],
+  ]) {
+    const { messages } = await render(query + suffix);
+    assert.ok(messages.includes(expected));
+    assert.ok(!messages.some(message => message.includes('C-1042')));
+    assert.ok(!(await render(query + suffix, false)).messages.includes(expected));
+  }
+  assert.ok(!(await render(query + '&tab=history&historyCursor=older')).messages.includes('No matches in History.'));
+});

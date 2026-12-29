@@ -339,7 +339,11 @@ export async function OrderListPage({
             </AlertDescription>
           </Alert>
         ) : nothingMatches ? (
-          <PlatformEmpty>{search ? `No orders match "${search}".` : status !== "all" || fulfillment !== "all" ? "No orders match these filters." : tab === "active" ? "No active orders." : tab === "today" ? "No orders today." : "No finished orders."}</PlatformEmpty>
+          <PlatformEmpty>{search ? (
+            tab === "active" ? "No matches in Active. Check History for finished orders."
+              : tab === "today" ? "No matches in Today."
+              : "No matches in History."
+          ) : status !== "all" || fulfillment !== "all" ? "No orders match these filters." : tab === "active" ? "No active orders." : tab === "today" ? "No orders today." : "No finished orders."}</PlatformEmpty>
         ) : queue ? (
           <>
             {showActive ? (
