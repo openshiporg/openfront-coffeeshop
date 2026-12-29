@@ -221,7 +221,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
                 </tr>
               ))}
             </PlatformTable>
-          ) : <PlatformEmpty>No cash movements.</PlatformEmpty>}
+          ) : <PlatformEmpty>No cash movements shown {pages.movementsPage > 1 ? `on page ${pages.movementsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
 
         <PlatformSection id="shift-receipts-heading" title="POS receipts" meta={data?.receiptsCount ?? 0} actions={<Pager label="Receipt pages" page={pages.receiptsPage} total={data?.receiptsCount ?? 0} href={href("receiptsPage")} />}>
@@ -241,7 +241,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
                 );
               })}
             </PlatformTable>
-          ) : <PlatformEmpty>No receipts.</PlatformEmpty>}
+          ) : <PlatformEmpty>No receipts shown {pages.receiptsPage > 1 ? `on page ${pages.receiptsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
 
         <PlatformSection id="shift-payments-heading" title="Payments" meta={data?.paymentsCount ?? 0} actions={<Pager label="Payment pages" page={pages.paymentsPage} total={data?.paymentsCount ?? 0} href={href("paymentsPage")} />}>
@@ -261,7 +261,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
                 );
               })}
             </PlatformTable>
-          ) : <PlatformEmpty>No payments.</PlatformEmpty>}
+          ) : <PlatformEmpty>No payments shown {pages.paymentsPage > 1 ? `on page ${pages.paymentsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
 
         <PlatformSection id="shift-refunds-heading" title="Refunds paid out" meta={data?.refundsCount ?? 0} actions={<Pager label="Refund pages" page={pages.refundsPage} total={data?.refundsCount ?? 0} href={href("refundsPage")} />}>
@@ -285,7 +285,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
                 </tr>
               ))}
             </PlatformTable>
-          ) : <PlatformEmpty>No refunds.</PlatformEmpty>}
+          ) : <PlatformEmpty>No refunds shown {pages.refundsPage > 1 ? `on page ${pages.refundsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
       </div>
     </PageContainer>
