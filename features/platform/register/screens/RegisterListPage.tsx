@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ShiftHistoryLink } from "./ShiftNavigation";
 import { ArrowUpRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -202,7 +203,7 @@ function CurrentShift({ current, failed, timezone, currency, canPos }: { current
 const stackRow = "max-md:mb-2 max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-1 max-md:rounded-[6px] max-md:border max-md:bg-background max-md:p-3 max-md:[&>td]:border-0 max-md:[&>td]:p-0";
 const stackTable = "max-md:border-0 max-md:bg-transparent max-md:[&_table]:block max-md:[&_tbody]:block max-md:[&_thead]:hidden";
 
-function ShiftsTable({ rows, timezone, currency }: { rows: ShiftRow[]; timezone: string | null; currency: string }) {
+function ShiftsTable({ rows, timezone, currency, history }: { history: string; rows: ShiftRow[]; timezone: string | null; currency: string }) {
   return (
     <PlatformTable
       label="Register shifts"
@@ -218,7 +219,7 @@ function ShiftsTable({ rows, timezone, currency }: { rows: ShiftRow[]; timezone:
         return (
           <tr key={shift.id} className={`${stackRow} md:hover:bg-muted/30`}>
             <td className={`${platformTd} min-w-[10rem]`}>
-              <Link href={`/dashboard/platform/register/${shift.id}`} className="font-semibold tabular-nums underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{shift.shiftNumber}</Link>
+              <ShiftHistoryLink id={shift.id} history={history} className="font-semibold tabular-nums underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{shift.shiftNumber}</ShiftHistoryLink>
               <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{shift.registerName}</span>
             </td>
             <td className={`${platformTd} whitespace-nowrap max-md:text-right`}>
@@ -316,6 +317,7 @@ export async function RegisterListPage({ state }: { state: RegisterListState }) 
     if (response.success) payments = response.data; else failed = true;
   }
 
+  const historyHref = state.view === "shifts" ? registerListHref({ ...state, page: state.search ? 1 : state.page }) : "";
   const openShift = current?.open?.[0] ?? null;
   const header = (
     <PlatformHeader
@@ -386,11 +388,15 @@ export async function RegisterListPage({ state }: { state: RegisterListState }) 
         </div>
 
         {failed ? (
-          <ErrorNote>{state.view === "shifts" ? "Unable to load shifts." : "Unable to load payments."}</ErrorNote>
+          <>
+            <ErrorNote>{state.view === "shifts" ? "Unable to load shifts." : "Unable to load payments."}</ErrorNote>
+            {state.view === "shifts" ? <ShiftHistoryLink className={outlineLink} history={historyHref}>Try again</ShiftHistoryLink> : null}
+          </>
         ) : shifts ? (
           shifts.registerShifts?.length ? (
             <>
-              <ShiftsTable rows={shifts.registerShifts} timezone={timezone} currency={currency} />
+              <ShiftsTable rows={shifts.registerShifts} timezone={timezone} currency={currency}
+                history={historyHref} />
               <Pages state={state} total={shifts.filteredCount} />
             </>
           ) : <PlatformEmpty>No shifts.</PlatformEmpty>

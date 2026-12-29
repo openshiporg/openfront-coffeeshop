@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PageContainer } from "@/features/dashboard/components/PageContainer";
+import { ShiftFrame, ShiftLink } from "./ShiftNavigation";
 import { keystoneClient } from "@/features/dashboard/lib/keystoneClient";
 import { getAuthenticatedUser } from "@/features/dashboard/actions/auth";
 import { canOpenPlatformPage } from "@/features/dashboard/lib/sidebarAccess";
@@ -88,8 +88,8 @@ function Pager({ label, page, total, href }: { label: string; page: number; tota
   return (
     <nav aria-label={label} className="flex items-center gap-2">
       <span className="text-sm tabular-nums text-muted-foreground">{page}/{pageCount}</span>
-      {page > 1 ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={href(page - 1)} scroll={false}>Newer</Link></Button> : null}
-      {page < pageCount ? <Button asChild size="sm" variant="outline" className="rounded-[6px]"><Link href={href(page + 1)} scroll={false}>Older</Link></Button> : null}
+      {page > 1 ? <ShiftLink path={href(page - 1)}>Newer</ShiftLink> : null}
+      {page < pageCount ? <ShiftLink path={href(page + 1)}>Older</ShiftLink> : null}
     </nav>
   );
 }
@@ -137,21 +137,16 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
   const currency = data?.getCoffeeStore?.currencyCode || "USD";
   const money = (cents?: number | null) => formatMoney(cents, currency);
   const title = shift ? `${shift.shiftNumber} · ${shift.registerName}` : "Shift";
-  const breadcrumbs = [
-    { type: "link" as const, label: "Dashboard", href: "/dashboard" },
-    { type: "page" as const, label: "Platform" },
-    { type: "link" as const, label: "Register", href: "/dashboard/platform/register" },
-    { type: "page" as const, label: shift?.shiftNumber || "Shift" },
-  ];
 
   if (!shift && response.success) notFound();
   if (!shift) {
     return (
-      <PageContainer title="Shift" breadcrumbs={breadcrumbs} header={<PlatformHeader title="Shift" />}>
+      <ShiftFrame title="Shift" label="Shift" header={<PlatformHeader title="Shift" />}>
         <div className="px-4 pb-24 md:px-6">
           {response.success ? <PlatformEmpty>Shift not found.</PlatformEmpty> : <p role="alert" className="rounded-[6px] border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">Unable to load this shift.</p>}
+          <ShiftLink path={detailHref(id, pages)} retry>Try again</ShiftLink>
         </div>
-      </PageContainer>
+      </ShiftFrame>
     );
   }
 
@@ -189,7 +184,7 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
   const variance = shift.cashVarianceCents;
 
   return (
-    <PageContainer title={title} header={header} breadcrumbs={breadcrumbs}>
+    <ShiftFrame title={title} header={header} label={shift.shiftNumber || "Shift"}>
       <div className="space-y-8 px-4 pb-24 md:px-6">
         <PlatformSection id="shift-summary-heading" title="Cash count">
           <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-[6px] border bg-border text-sm">
@@ -288,6 +283,6 @@ export async function RegisterShiftDetailPage({ id, pages }: { id: string; pages
           ) : <PlatformEmpty>No refunds shown {pages.refundsPage > 1 ? `on page ${pages.refundsPage}` : "in this view"}.</PlatformEmpty>}
         </PlatformSection>
       </div>
-    </PageContainer>
+    </ShiftFrame>
   );
 }
