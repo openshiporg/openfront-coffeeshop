@@ -40,12 +40,33 @@ async function render(query: string, success = true) {
   });
   const page = await route.default({ searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(query))) });
   const nodes = elements(await page.type(page.props));
+  const statusSelect = nodes.find(n => n.props.id === 'order-status');
   return {
     form: nodes.find(n => n.type === 'form').key,
+    status: statusSelect.props.defaultValue,
+    options: elements(statusSelect.props.children).map(n => ({
+      value: n.props.value, disabled: Boolean(n.props.disabled), label: React.Children.toArray(n.props.children).join(''),
+    })),
     history: nodes.find(n => n.props.id === 'order-history-heading')?.props.title,
     messages: nodes.map(n => n.props.children).filter(v => typeof v === 'string'),
   };
 }
+
+test('legacy Orders filters expose the submitted status without offering incompatible choices', async () => {
+  for (const [tab, status, label] of [['history', 'ready', 'Ready (not in History)'], ['active', 'completed', 'Completed (not in Active)']]) {
+    for (const success of [true, false]) {
+      const view = await render('tab=' + tab + '&status=' + status, success);
+      assert.equal(view.status, status);
+      assert.deepEqual(view.options.filter(o => o.disabled), [{ value: status, disabled: true, label }]);
+      const normal = await render('tab=' + tab, success);
+      assert.deepEqual(view.options.filter(o => !o.disabled), normal.options);
+      assert.ok(normal.options.some(o => o.value === 'all' && !o.disabled));
+      assert.ok(!normal.options.some(o => o.value === status));
+      const today = await render('tab=today&status=' + status, success);
+      assert.ok(today.options.some(o => o.value === status && !o.disabled));
+    }
+  }
+});
 
 test('uncontrolled filters remount for each applied change but not a refresh', async () => {
   const query = 'search=Ann&status=ready&fulfillment=pickup';

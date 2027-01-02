@@ -269,6 +269,9 @@ export async function OrderListPage({
   const showActive = tab !== "history" && (status === "all" || ACTIVE_ORDER_STATUSES.has(status));
   const showHistory = tab !== "active" && (status === "all" || HISTORY_ORDER_STATUSES.has(status));
   const statusTabs = STATUS_TABS.filter((option) => option.value === "all" || (tab === "active" ? ACTIVE_ORDER_STATUSES.has(option.value) : tab === "history" ? HISTORY_ORDER_STATUSES.has(option.value) : true));
+  const excludedStatus = statusTabs.some((option) => option.value === status)
+    ? undefined
+    : STATUS_TABS.find((option) => option.value === status);
   const nothingMatches = Boolean(queue) && !tickets.length && !activeCursor && !historyCursor;
   const pageLink = "inline-flex h-8 items-center rounded-[6px] border px-3 text-sm font-medium transition-[background-color,transform] duration-150 ease-out hover:bg-muted active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -316,6 +319,9 @@ export async function OrderListPage({
           {tab !== "active" ? <input type="hidden" name="tab" value={tab} /> : null}
           <label htmlFor="order-status" className="sr-only">Status</label>
           <FilterSelect id="order-status" name="status" defaultValue={status} className="flex-1 sm:flex-none">
+            {excludedStatus ? (
+              <option disabled value={excludedStatus.value}>{excludedStatus.label} (not in {tab === "history" ? "History" : "Active"})</option>
+            ) : null}
             {statusTabs.map((option) => (
               <option key={option.value} value={option.value}>{option.value === "all" ? "All statuses" : option.label}{queue ? ` (${option.count(queue.summary)})` : ""}</option>
             ))}
